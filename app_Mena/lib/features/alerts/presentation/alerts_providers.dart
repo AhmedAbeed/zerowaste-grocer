@@ -1,20 +1,93 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/config/app_config.dart';
+import '../../../core/mock/repositories/mock_alerts_repository.dart';
 import '../../../core/network/dio_client.dart';
 import '../../auth/presentation/auth_providers.dart';
+import '../../catalog/presentation/catalog_providers.dart';
+import '../../dashboard/presentation/dashboard_providers.dart';
 import '../data/repositories/remote_alerts_repository.dart';
 import '../domain/models/spoilage_alert.dart';
 import '../domain/repositories/alerts_repository.dart';
 
 /// Repository provider for Alerts
 final alertsRepositoryProvider = Provider<AlertsRepository>((ref) {
+  final config = ref.watch(appConfigProvider);
+  if (config.useMockData) {
+    return MockAlertsRepository();
+  }
   final dio = ref.watch(dioProvider);
   return RemoteAlertsRepository(dio: dio);
 });
 
-/// Read call provider for markdown and spoilage alerts in the active store
-final alertsProvider = FutureProvider<List<SpoilageAlert>>((ref) async {
-  final storeId = ref.watch(activeStoreIdProvider);
-  final repository = ref.watch(alertsRepositoryProvider);
-  return repository.getAlerts(storeId);
+/// State controller managing active and applied spoilage alerts for the active store.
+class AlertsNotifier extends AsyncNotifier<List<SpoilageAlert>> {
+  @override
+  Future<List<SpoilageAlert>> build() async {
+    final user = ref.watch(currentUserProvider);
+    if (user == null) return const [];
+    final storeId = ref.watch(activeStoreIdProvider);
+    final repository = ref.watch(alertsRepositoryProvider);
+    return repository.getAlerts(storeId);
+  }
+
+  Future<void> acceptMarkdown(SpoilageAlert alert) async {
+    final repository = ref.read(alertsRepositoryProvider);
+    await repository.acceptMarkdown(alert.id);
+  }
+
+  void commitAcceptedLocally(SpoilageAlert alert) {
+    final current = state.valueOrNull;
+    if (current != null) {
+      state = AsyncValue.data(
+        current
+            .map(
+              (a) => a.id == alert.id
+                  ? a.copyWith(
+                      status: AlertStatus.accepted,
+                      appliedDiscountPct: alert.suggestedDiscountPct,
+                    )
+                  : a,
+            )
+            .toList(growable: false),
+      );
+    }
+    ref.invalidate(dashboardMetricsProvider);
+    ref.invalidate(productsProvider);
+    ref.invalidate(productBatchesProvider(alert.productId));
+  }
+
+  Future<void> dismissAlert(SpoilageAlert alert) async {
+    final repository = ref.read(alertsRepositoryProvider);
+    await repository.dismiss(alert.batchId ?? alert.id);
+  }
+
+  void commitDismissedLocally(SpoilageAlert alert) {
+    final current = state.valueOrNull;
+    if (current != null) {
+      state = AsyncValue.data(
+        current.where((a) => a.id != alert.id).toList(growable: false),
+      );
+    }
+    ref.invalidate(dashboardMetricsProvider);
+  }
+}
+
+/// Read/write notifier provider for spoilage alerts in the active store
+final alertsProvider = AsyncNotifierProvider<AlertsNotifier, List<SpoilageAlert>>(
+  AlertsNotifier.new,
+);
+
+/// Active (open) alerts shown on the primary Alerts tab
+final activeAlertsProvider = Provider<AsyncValue<List<SpoilageAlert>>>((ref) {
+  return ref.watch(alertsProvider).whenData(
+        (alerts) => alerts.where((a) => a.status == AlertStatus.open).toList(growable: false),
+      );
+});
+
+/// Accepted markdown alerts shown on the Applied Markdowns history tab
+final appliedMarkdownsProvider = Provider<AsyncValue<List<SpoilageAlert>>>((ref) {
+  return ref.watch(alertsProvider).whenData(
+        (alerts) => alerts.where((a) => a.status == AlertStatus.accepted).toList(growable: false),
+      );
 });

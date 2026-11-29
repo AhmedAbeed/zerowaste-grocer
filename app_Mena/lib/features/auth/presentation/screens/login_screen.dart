@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -45,16 +46,32 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       if (!mounted) return;
 
       ref.read(currentUserProvider.notifier).state = user;
-      if (user.storeId != null) {
-        ref.read(activeStoreIdProvider.notifier).state = user.storeId!;
+      final assigned = user.effectiveAssignedStores;
+      if (user.role != UserRole.systemAdmin && assigned.isNotEmpty) {
+        ref.read(activeStoreIdProvider.notifier).state = assigned.first;
       } else {
         ref.read(activeStoreIdProvider.notifier).state = 1;
       }
-      if (user.role == UserRole.inventoryAuditor || user.role == UserRole.inventoryClerk) {
+
+      if (user.role != UserRole.systemAdmin && assigned.isEmpty) {
+        context.go('/no-branch');
+      } else if (user.role == UserRole.inventoryAuditor || user.role == UserRole.inventoryClerk) {
         context.go('/catalog');
       } else {
         context.go('/dashboard');
       }
+    } on DioException catch (e) {
+      if (!mounted) return;
+      final data = e.response?.data;
+      final detail = data is Map ? data['detail']?.toString() : null;
+      final msg = detail ?? e.message ?? 'Authentication failed';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Login failed: $msg'),
+          backgroundColor: AppColors.critical,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(

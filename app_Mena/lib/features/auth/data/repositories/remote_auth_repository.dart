@@ -18,4 +18,9 @@ class RemoteAuthRepository implements AuthRepository {
   Future<List<Store>> getStores() {
     return _remoteDataSource.getStores();
   }
+
+  @override
+  Future<void> logout() async {
+    // Stateless JWT auth; server-side token revocation not required.
+  }
 }

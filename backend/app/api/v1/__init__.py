@@ -12,7 +12,7 @@ from app.api.v1.endpoints.analytics import router as analytics_router
 from app.api.v1.endpoints.prediction import router as prediction_router
 from app.api.v1.endpoints.notifications import router as notifications_router
 from app.api.v1.endpoints.admin import router as admin_router
-from app.api.v1.endpoints.broadcasts import router as broadcasts_router
+from app.api.v1.endpoints.messages import router as messages_router
 from app.api.v1.endpoints.ai_ultra import router as ai_ultra_router
 
 api_v1_router = APIRouter()
@@ -40,5 +40,5 @@ api_v1_router.include_router(analytics_router)
 api_v1_router.include_router(prediction_router)
 api_v1_router.include_router(notifications_router)
 api_v1_router.include_router(admin_router)
-api_v1_router.include_router(broadcasts_router)
+api_v1_router.include_router(messages_router)
 api_v1_router.include_router(ai_ultra_router)

@@ -15,95 +15,177 @@ class AlertsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final alertsAsync = ref.watch(alertsProvider);
+    final openAlerts = ref.watch(activeAlertsProvider).valueOrNull ?? const <SpoilageAlert>[];
+    final appliedAlerts = ref.watch(appliedMarkdownsProvider).valueOrNull ?? const <SpoilageAlert>[];
 
-    return Scaffold(
-      
-      body: alertsAsync.when(
-        data: (alerts) {
-          if (alerts.isEmpty) {
-            return Center(
-              child: Padding(
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 900),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  color: context.surfaceColor,
+                  child: TabBar(
+                    labelColor: context.primaryBrand,
+                    unselectedLabelColor: context.textSecondaryColor,
+                    indicatorColor: context.primaryBrand,
+                    indicatorWeight: 2.5,
+                    labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                    tabs: [
+                      Tab(text: 'Active Alerts (${openAlerts.length})'),
+                      Tab(text: 'Applied Markdowns (${appliedAlerts.length})'),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: alertsAsync.when(
+                    data: (_) {
+                      return TabBarView(
+                        children: [
+                          _buildActiveAlertsTab(context, ref, openAlerts, appliedAlerts.length),
+                          _buildAppliedMarkdownsTab(context, ref, appliedAlerts),
+                        ],
+                      );
+                    },
+                    loading: () => const Center(
+                      child: CircularProgressIndicator(color: AppColors.forestGreen),
+                    ),
+                    error: (error, _) => Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24.0),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.error_outline_rounded,
+                              size: 48,
+                              color: context.criticalColor,
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              'Failed to load spoilage alerts',
+                              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              error.toString(),
+                              style: TextStyle(color: context.textSecondaryColor, fontSize: 13),
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 18),
+                            ElevatedButton.icon(
+                              onPressed: () => ref.refresh(alertsProvider),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.forestGreen,
+                                foregroundColor: Colors.white,
+                              ),
+                              icon: const Icon(Icons.refresh_rounded),
+                              label: const Text('Retry'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildActiveAlertsTab(
+    BuildContext context,
+    WidgetRef ref,
+    List<SpoilageAlert> openAlerts,
+    int appliedCount,
+  ) {
+    final activeAlertsCount = openAlerts.length;
+    final unitsAtRisk = openAlerts.fold<int>(0, (sum, a) => sum + a.remainingQty);
+    final headerText = appliedCount > 0
+        ? '$activeAlertsCount active alerts · $unitsAtRisk units at risk · $appliedCount applied'
+        : '$activeAlertsCount active alerts · $unitsAtRisk units at risk';
+
+    return RefreshIndicator(
+      color: context.primaryBrand,
+      onRefresh: () async {
+        final user = ref.read(currentUserProvider);
+        if (user?.role == UserRole.storeManager) {
+          await markAllReadForStore(ref);
+        }
+        return ref.refresh(alertsProvider.future);
+      },
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 250),
+        child: openAlerts.isEmpty
+            ? ListView(
+                key: const ValueKey('alerts_empty'),
+                physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.all(24.0),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.notifications_off_outlined,
-                      size: 48,
+                children: [
+                  const SizedBox(height: 56),
+                  Icon(
+                    Icons.notifications_off_outlined,
+                    size: 48,
+                    color: context.textSecondaryColor,
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    'No active spoilage alerts',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: context.textColor,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'All remaining batches are within safe expiration windows. Applied markdowns can be reviewed in the Applied Markdowns tab.',
+                    style: TextStyle(
+                      fontSize: 13,
                       color: context.textSecondaryColor,
                     ),
-                    const SizedBox(height: 14),
-                    Text(
-                      'No spoilage alerts',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: context.textColor,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'All batches are within safe expiration windows',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: context.textSecondaryColor,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }
-
-          final openAlerts = alerts.where((a) => a.status == AlertStatus.open).toList();
-          final activeAlertsCount = openAlerts.length;
-          final unitsAtRisk = openAlerts.fold<int>(0, (sum, a) => sum + a.remainingQty);
-          final acceptedCount = alerts.where((a) => a.status == AlertStatus.accepted).length;
-          final headerText = acceptedCount > 0
-              ? '$activeAlertsCount active alerts · $unitsAtRisk units at risk · $acceptedCount applied'
-              : '$activeAlertsCount active alerts · $unitsAtRisk units at risk';
-
-          return RefreshIndicator(
-            color: context.primaryBrand,
-            onRefresh: () async {
-              final user = ref.read(currentUserProvider);
-              if (user?.role == UserRole.storeManager) {
-                await markAllReadForStore(ref);
-              }
-              return ref.refresh(alertsProvider.future);
-            },
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 900),
-                child: ListView.builder(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.only(top: 14, bottom: 28),
-                  itemCount: alerts.length + 1,
-                  itemBuilder: (context, index) {
-                if (index == 0) {
-                  return Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 4, 18, 10),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(6),
-                              decoration: BoxDecoration(
-                                color: (activeAlertsCount > 0 ? AppColors.warning : AppColors.safe)
-                                    .withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Icon(
-                                Icons.notifications_active_rounded,
-                                size: 18,
-                                color: activeAlertsCount > 0 ? AppColors.warning : AppColors.safe,
-                              ),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              )
+            : ListView.builder(
+                key: const ValueKey('alerts_active_list'),
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.only(top: 14, bottom: 28),
+                itemCount: openAlerts.length + 1,
+                itemBuilder: (context, index) {
+                  if (index == 0) {
+                    return Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 4, 18, 10),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(6),
+                            decoration: BoxDecoration(
+                              color: (activeAlertsCount > 0 ? AppColors.warning : AppColors.safe)
+                                  .withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(6),
                             ),
-                            const SizedBox(width: 8),
-                            Text(
+                            child: Icon(
+                              Icons.notifications_active_rounded,
+                              size: 18,
+                              color: activeAlertsCount > 0 ? AppColors.warning : AppColors.safe,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
                               headerText,
                               style: TextStyle(
                                 fontSize: 13,
@@ -111,66 +193,72 @@ class AlertsScreen extends ConsumerWidget {
                                 color: context.textColor,
                               ),
                             ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  );
-                }
-
-                final alert = alerts[index - 1];
-                return AlertCard(alert: alert);
-              },
-            ),
-          ),
-        ),
-      );
-    },
-        loading: () => Center(
-          child: CircularProgressIndicator(
-            color: context.primaryBrand,
-          ),
-        ),
-        error: (error, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24.0),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  Icons.error_outline_rounded,
-                  size: 48,
-                  color: context.criticalColor,
-                ),
-                SizedBox(height: 12),
-                Text(
-                  'Failed to load spoilage alerts',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
+                          ),
+                        ],
                       ),
-                  textAlign: TextAlign.center,
+                    );
+                  }
+
+                  final alert = openAlerts[index - 1];
+                  return AlertCard(
+                    key: ValueKey('alert_${alert.id}'),
+                    alert: alert,
+                  );
+                },
+              ),
+      ),
+    );
+  }
+
+  Widget _buildAppliedMarkdownsTab(
+    BuildContext context,
+    WidgetRef ref,
+    List<SpoilageAlert> appliedAlerts,
+  ) {
+    return RefreshIndicator(
+      color: context.primaryBrand,
+      onRefresh: () => ref.refresh(alertsProvider.future),
+      child: appliedAlerts.isEmpty
+          ? ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.all(24.0),
+              children: [
+                const SizedBox(height: 56),
+                Icon(
+                  Icons.local_offer_outlined,
+                  size: 48,
+                  color: context.textSecondaryColor,
                 ),
-                SizedBox(height: 6),
+                const SizedBox(height: 14),
                 Text(
-                  error.toString(),
-                  style: TextStyle(color: context.textSecondaryColor, fontSize: 13),
+                  'No applied markdowns yet',
                   textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 18),
-                ElevatedButton.icon(
-                  onPressed: () => ref.refresh(alertsProvider),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.forestGreen,
-                    foregroundColor: Colors.white,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: context.textColor,
                   ),
-                  icon: const Icon(Icons.refresh_rounded),
-                  label: const Text('Retry'),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Accepted dynamic markdown discounts will appear here for store audit tracking.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13, color: context.textSecondaryColor),
                 ),
               ],
+            )
+          : ListView.builder(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.only(top: 12, bottom: 28),
+              itemCount: appliedAlerts.length,
+              itemBuilder: (context, index) {
+                final alert = appliedAlerts[index];
+                return AlertCard(
+                  key: ValueKey('applied_alert_${alert.id}'),
+                  alert: alert,
+                );
+              },
             ),
-          ),
-        ),
-      ),
     );
   }
 }

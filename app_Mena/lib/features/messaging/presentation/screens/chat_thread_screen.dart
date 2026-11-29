@@ -1,0 +1,344 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../core/config/app_config.dart';
+import '../../../../core/theme/app_colors.dart';
+import '../../../auth/domain/models/app_user.dart';
+import '../../../auth/presentation/auth_providers.dart';
+import '../../domain/models/chat_models.dart';
+import '../messaging_providers.dart';
+import '../widgets/message_bubble.dart';
+
+/// Two-way conversation screen supporting both 1-to-1 DMs and Managers Group circulars.
+class ChatThreadScreen extends ConsumerStatefulWidget {
+  const ChatThreadScreen({
+    super.key,
+    required this.threadId,
+  });
+
+  final int threadId;
+
+  @override
+  ConsumerState<ChatThreadScreen> createState() => _ChatThreadScreenState();
+}
+
+class _ChatThreadScreenState extends ConsumerState<ChatThreadScreen> {
+  final _messageController = TextEditingController();
+  final _scrollController = ScrollController();
+  bool _sendAsCircular = false;
+  Timer? _pollTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final useMock = ref.read(appConfigProvider).useMockData;
+      if (!useMock) {
+        _pollTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+          if (mounted) {
+            ref
+                .read(chatMessagesProvider(widget.threadId).notifier)
+                .refresh(silent: true);
+          }
+        });
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    _messageController.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollController.hasClients) {
+        _scrollController.animateTo(
+          _scrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
+  Future<void> _handleSend(bool allowCircular) async {
+    final text = _messageController.text.trim();
+    if (text.isEmpty) return;
+
+    final circularFlag = allowCircular && _sendAsCircular;
+    try {
+      await ref
+          .read(chatMessagesProvider(widget.threadId).notifier)
+          .sendMessage(text, isCircular: circularFlag);
+      if (!mounted) return;
+      _messageController.clear();
+      if (_sendAsCircular) {
+        setState(() => _sendAsCircular = false);
+      }
+      _scrollToBottom();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to send message: $e'),
+          backgroundColor: AppColors.critical,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final user = ref.watch(currentUserProvider);
+    final threadsAsync = ref.watch(chatThreadsProvider);
+    final messagesAsync = ref.watch(chatMessagesProvider(widget.threadId));
+    final isSending = ref.watch(chatSendingProvider(widget.threadId));
+    final isPeerTyping = ref.watch(chatPeerTypingProvider(widget.threadId));
+
+    final ChatThread? thread = threadsAsync.valueOrNull
+        ?.where((t) => t.id == widget.threadId)
+        .firstOrNull;
+    final isGroup = thread?.isManagersGroup ?? false;
+    final allowCircularToggle =
+        user?.role == UserRole.systemAdmin && isGroup;
+
+    ref.listen<AsyncValue<List<ChatMessage>>>(
+      chatMessagesProvider(widget.threadId),
+      (prev, next) {
+        if (next.hasValue &&
+            (prev?.valueOrNull?.length ?? 0) != next.value!.length) {
+          _scrollToBottom();
+        }
+      },
+    );
+
+    return Scaffold(
+      appBar: AppBar(
+        titleSpacing: 0,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              thread?.title ?? 'Conversation',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+            if (thread != null && thread.subtitle.isNotEmpty)
+              Text(
+                thread.subtitle,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: Colors.white.withValues(alpha: 0.85),
+                ),
+              ),
+          ],
+        ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh_rounded),
+            tooltip: 'Refresh Messages',
+            onPressed: () => ref
+                .read(chatMessagesProvider(widget.threadId).notifier)
+                .refresh(silent: false),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          if (isGroup)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              decoration: BoxDecoration(
+                color: context.primaryBrand.withValues(alpha: 0.08),
+                border: Border(
+                  bottom: BorderSide(color: context.dividerColor),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.groups_rounded, size: 16, color: context.primaryBrand),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Leadership Channel • Enterprise circulars & cross-branch replies',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: context.textSecondaryColor,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          Expanded(
+            child: messagesAsync.when(
+              data: (messages) {
+                if (messages.isEmpty) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        'No messages in this thread yet. Say hello below!',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: context.textSecondaryColor),
+                      ),
+                    ),
+                  );
+                }
+                return ListView.builder(
+                  controller: _scrollController,
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  itemCount: messages.length,
+                  itemBuilder: (context, index) => MessageBubble(
+                    message: messages[index],
+                    showSenderName: isGroup || !messages[index].isMine,
+                  ),
+                );
+              },
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (e, _) => Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.lock_outline_rounded,
+                          size: 48, color: context.criticalColor),
+                      const SizedBox(height: 12),
+                      Text(
+                        e.toString(),
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: context.criticalColor),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (isPeerTyping)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Typing reply...',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontStyle: FontStyle.italic,
+                    color: context.textSecondaryColor,
+                  ),
+                ),
+              ),
+            ),
+          SafeArea(
+            top: false,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+              decoration: BoxDecoration(
+                color: context.surfaceColor,
+                border: Border(top: BorderSide(color: context.dividerColor)),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (allowCircularToggle)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: FilterChip(
+                        selected: _sendAsCircular,
+                        avatar: Icon(
+                          Icons.campaign_rounded,
+                          size: 16,
+                          color: _sendAsCircular
+                              ? Colors.white
+                              : context.warningColor,
+                        ),
+                        label: const Text('Post as Company Circular'),
+                        selectedColor: AppColors.warning,
+                        labelStyle: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: _sendAsCircular
+                              ? Colors.white
+                              : context.textColor,
+                        ),
+                        onSelected: isSending
+                            ? null
+                            : (val) => setState(() => _sendAsCircular = val),
+                      ),
+                    ),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _messageController,
+                          enabled: !isSending,
+                          minLines: 1,
+                          maxLines: 4,
+                          textInputAction: TextInputAction.send,
+                          onSubmitted: (_) => _handleSend(allowCircularToggle),
+                          decoration: InputDecoration(
+                            hintText: _sendAsCircular
+                                ? 'Write a company-wide circular for all Managers...'
+                                : 'Type a message...',
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(22),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Material(
+                        color: AppColors.forestGreen,
+                        borderRadius: BorderRadius.circular(24),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(24),
+                          onTap: isSending
+                              ? null
+                              : () => _handleSend(allowCircularToggle),
+                          child: Padding(
+                            padding: const EdgeInsets.all(11),
+                            child: isSending
+                                ? const SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Icon(
+                                    Icons.send_rounded,
+                                    color: Colors.white,
+                                    size: 20,
+                                  ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

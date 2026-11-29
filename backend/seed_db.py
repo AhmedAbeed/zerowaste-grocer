@@ -16,7 +16,10 @@ if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
 from app.db.base import Base
+from app.db.seed_users import seed_default_users
 from app.db.session import engine, SessionLocal
+from app.services.admin_service import ensure_master_catalog_seeded
+from app.services.messaging_service import ensure_default_threads_and_seed
 from app.models.models import (
     Store,
     Category,
@@ -29,7 +32,6 @@ from app.models.models import (
     WasteLog,
     User
 )
-from app.core.security import get_password_hash
 
 # Seed for deterministic realism
 random.seed(42)
@@ -408,48 +410,14 @@ def seed():
         db.commit()
         print(f"      Seeded {len(order_objs)} orders with {len(order_items)} line items.")
 
-        # 7. Seed Staff Users for RBAC
+        # 7. Seed Staff Users & Initial Messaging Threads
         print("[7/7] Seeding staff users with RBAC roles...")
-        users_data = [
-            {
-                "username": "clerk",
-                "email": "clerk@zerowaste.com",
-                "hashed_password": get_password_hash("clerk123"),
-                "full_name": "Inventory Clerk",
-                "role": "clerk",
-                "store_id": 1,
-            },
-            {
-                "username": "auditor",
-                "email": "auditor@zerowaste.com",
-                "hashed_password": get_password_hash("auditor123"),
-                "full_name": "Inventory Auditor",
-                "role": "auditor",
-                "store_id": 1,
-            },
-            {
-                "username": "manager",
-                "email": "manager@zerowaste.com",
-                "hashed_password": get_password_hash("password123"),
-                "full_name": "Store Manager",
-                "role": "manager",
-                "store_id": 1,
-            },
-            {
-                "username": "admin",
-                "email": "admin@zerowaste.com",
-                "hashed_password": get_password_hash("admin123"),
-                "full_name": "Enterprise Admin",
-                "role": "admin",
-                "store_id": None,
-            },
-        ]
-        for ud in users_data:
-            existing_user = db.query(User).filter(User.username == ud["username"]).first()
-            if not existing_user:
-                db.add(User(**ud))
-        db.commit()
-        print(f"      Seeded {len(users_data)} staff users for RBAC.")
+        inserted_users = seed_default_users(db)
+        print(f"      Seeded {inserted_users} staff users for RBAC (total: {db.query(User).count()}).")
+        ensure_master_catalog_seeded(db)
+        print("      Seeded Global Master Catalog SKUs.")
+        ensure_default_threads_and_seed(db)
+        print("      Seeded default Managers Group circulars and operational chat threads.")
 
         # Print final verification table counts
         print("=" * 65)

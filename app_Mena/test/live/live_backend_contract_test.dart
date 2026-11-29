@@ -74,18 +74,16 @@ void main() {
       print('[L1 PASSED] Login parsed: User ${managerUser!.name}, role=${managerUser!.role.name}, store_id=${managerUser!.storeId}');
     });
 
-    test('L2 stores list: exactly 3 stores parse', () async {
+    test('L2 stores list: manager receives only assigned branch (#1)', () async {
       final stores = await authDataSource.getStores();
 
-      expect(stores.length, 3);
-      for (final s in stores) {
-        expect(s.id, greaterThan(0));
-        expect(s.name, isNotEmpty);
-        expect(s.location, isNotEmpty);
-      }
+      expect(stores.length, 1);
+      expect(stores.first.id, 1);
+      expect(stores.first.name, isNotEmpty);
+      expect(stores.first.location, isNotEmpty);
 
       // ignore: avoid_print
-      print('[L2 PASSED] Stores list: ${stores.length} stores parsed (First: Store #${stores.first.id} - ${stores.first.name})');
+      print('[L2 PASSED] Stores list: ${stores.length} branch parsed for manager (Store #${stores.first.id} - ${stores.first.name})');
     });
 
     test('L3 store 1 inventory/products: 15 products parse; each has non-empty name and a category', () async {

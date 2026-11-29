@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/config/app_config.dart';
+import '../../../core/mock/repositories/mock_dashboard_repository.dart';
 import '../../../core/network/dio_client.dart';
 import '../../analytics/domain/models/waste_metrics.dart';
 import '../../auth/presentation/auth_providers.dart';
@@ -8,6 +10,10 @@ import '../domain/repositories/dashboard_repository.dart';
 
 /// Repository provider for Dashboard
 final dashboardRepositoryProvider = Provider<DashboardRepository>((ref) {
+  final config = ref.watch(appConfigProvider);
+  if (config.useMockData) {
+    return MockDashboardRepository();
+  }
   final dio = ref.watch(dioProvider);
   return RemoteDashboardRepository(dio: dio);
 });

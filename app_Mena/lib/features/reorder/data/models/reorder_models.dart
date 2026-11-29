@@ -1,6 +1,20 @@
 import 'package:zerowaste_grocer/features/catalog/domain/models/product.dart';
 import '../../domain/models/recommendation.dart';
 
+ProductCategory _parseCategory(String raw) {
+  switch (raw.toLowerCase()) {
+    case 'dairy':
+      return ProductCategory.dairy;
+    case 'bakery':
+      return ProductCategory.bakery;
+    case 'butchery':
+      return ProductCategory.butchery;
+    case 'produce':
+    default:
+      return ProductCategory.produce;
+  }
+}
+
 class RecommendationModel {
   const RecommendationModel({
     required this.productId,
@@ -17,23 +31,7 @@ class RecommendationModel {
   });
 
   factory RecommendationModel.fromJson(Map<String, dynamic> json) {
-    final catStr = (json['category'] as String? ?? 'produce').toLowerCase();
-    ProductCategory category;
-    switch (catStr) {
-      case 'dairy':
-        category = ProductCategory.dairy;
-        break;
-      case 'bakery':
-        category = ProductCategory.bakery;
-        break;
-      case 'butchery':
-        category = ProductCategory.butchery;
-        break;
-      case 'produce':
-      default:
-        category = ProductCategory.produce;
-        break;
-    }
+    final category = _parseCategory(json['category'] as String? ?? 'produce');
 
     final isApproved = json['approved'] == true;
     final statusStr = (json['status'] as String? ?? 'pending').toLowerCase();
@@ -42,6 +40,8 @@ class RecommendationModel {
       status = RecommendationStatus.approved;
     } else if (statusStr == 'overridden') {
       status = RecommendationStatus.overridden;
+    } else if (statusStr == 'dismissed') {
+      status = RecommendationStatus.dismissed;
     } else {
       status = RecommendationStatus.pending;
     }
@@ -125,6 +125,75 @@ class ApprovalRequestModel {
           overrideReason: m['override_reason'] as String?,
         );
       }).toList(),
+    );
+  }
+}
+
+class CustomOrderRequestModel {
+  static Map<String, dynamic> toJson(CustomOrderRequest request) {
+    return {
+      'store_id': request.storeId,
+      'product_id': request.productId,
+      'quantity': request.quantity,
+      if (request.notes != null && request.notes!.trim().isNotEmpty)
+        'notes': request.notes!.trim(),
+    };
+  }
+}
+
+class ApprovedOrderModel {
+  const ApprovedOrderModel({
+    required this.orderId,
+    required this.productId,
+    required this.productName,
+    required this.category,
+    required this.quantity,
+    required this.orderDate,
+    required this.deliveryDate,
+    required this.status,
+    required this.reason,
+    required this.isManual,
+  });
+
+  factory ApprovedOrderModel.fromJson(Map<String, dynamic> json) {
+    return ApprovedOrderModel(
+      orderId: (json['order_id'] as num).toInt(),
+      productId: (json['product_id'] as num).toInt(),
+      productName: json['product_name'] as String? ?? '',
+      category: _parseCategory(json['category'] as String? ?? 'produce'),
+      quantity: (json['quantity'] as num).toInt(),
+      orderDate: DateTime.tryParse(json['order_date'] as String? ?? '') ?? DateTime.now(),
+      deliveryDate: DateTime.tryParse(json['delivery_date'] as String? ?? '') ??
+          DateTime.now().add(const Duration(days: 1)),
+      status: json['status'] as String? ?? 'APPROVED',
+      reason: json['reason'] as String? ?? 'Approved replenishment quantity',
+      isManual: json['is_manual'] as bool? ?? false,
+    );
+  }
+
+  final int orderId;
+  final int productId;
+  final String productName;
+  final ProductCategory category;
+  final int quantity;
+  final DateTime orderDate;
+  final DateTime deliveryDate;
+  final String status;
+  final String reason;
+  final bool isManual;
+
+  ApprovedOrder toDomain() {
+    return ApprovedOrder(
+      orderId: orderId,
+      productId: productId,
+      productName: productName,
+      category: category,
+      quantity: quantity,
+      orderDate: orderDate,
+      deliveryDate: deliveryDate,
+      status: status,
+      reason: reason,
+      isManual: isManual,
     );
   }
 }

@@ -72,8 +72,13 @@ class OfflineQueueService {
               await appBox.delete(key);
               synced++;
             }
+          } on DioException catch (e) {
+            final status = e.response?.statusCode;
+            if (status != null && status >= 400 && status < 500 && status != 408 && status != 429) {
+              await appBox.delete(key);
+            }
           } catch (_) {
-            // Retain on failure
+            // Retain on transient failure
           }
         }
       }
@@ -93,8 +98,13 @@ class OfflineQueueService {
               await audBox.delete(key);
               synced++;
             }
+          } on DioException catch (e) {
+            final status = e.response?.statusCode;
+            if (status != null && status >= 400 && status < 500 && status != 408 && status != 429) {
+              await audBox.delete(key);
+            }
           } catch (_) {
-            // Retain on failure
+            // Retain on transient failure
           }
         }
       }

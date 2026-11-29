@@ -76,6 +76,7 @@ class _ClosingAuditDialogState extends ConsumerState<ClosingAuditDialog> {
       ref.invalidate(productsProvider);
       ref.invalidate(dashboardMetricsProvider);
       ref.invalidate(recommendationsProvider);
+      ref.invalidate(approvedOrdersProvider);
       ref.invalidate(alertsProvider);
 
       Navigator.of(context).pop();

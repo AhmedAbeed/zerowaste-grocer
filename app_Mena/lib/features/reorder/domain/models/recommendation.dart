@@ -5,6 +5,7 @@ enum RecommendationStatus {
   pending,
   approved,
   overridden,
+  dismissed,
 }
 
 /// Explainable AI factor contributing to the replenishment recommendation.
@@ -97,4 +98,46 @@ class ApprovalRequest {
 
   final int storeId;
   final List<ApprovalItem> items;
+}
+
+/// Payload sent to submit a manual on-demand replenishment order.
+class CustomOrderRequest {
+  const CustomOrderRequest({
+    required this.storeId,
+    required this.productId,
+    required this.quantity,
+    this.notes,
+  });
+
+  final int storeId;
+  final int productId;
+  final int quantity;
+  final String? notes;
+}
+
+/// Persisted approved or manual replenishment order entry shown in history.
+class ApprovedOrder {
+  const ApprovedOrder({
+    required this.orderId,
+    required this.productId,
+    required this.productName,
+    required this.category,
+    required this.quantity,
+    required this.orderDate,
+    required this.deliveryDate,
+    required this.status,
+    required this.reason,
+    this.isManual = false,
+  });
+
+  final int orderId;
+  final int productId;
+  final String productName;
+  final ProductCategory category;
+  final int quantity;
+  final DateTime orderDate;
+  final DateTime deliveryDate;
+  final String status;
+  final String reason;
+  final bool isManual;
 }

@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func
 from app.config import settings
 from app.db.session import get_db
-from app.models.models import Store, Product, ProductBatch, InventorySnapshot, WasteLog, ReplenishmentOrder, Category, OrderItem
+from app.models.models import Store, Product, ProductBatch, InventorySnapshot, WasteLog, ReplenishmentOrder, Category, OrderItem, DismissedRecommendation
 from app.services.reorder_service import generate_store_recommendations
 from app.schemas.api_schemas import (
     WasteMetricsResponse,
@@ -78,8 +78,21 @@ def get_waste_metrics(
             .all()
         )
     )
+    dismissed_product_ids = set(
+        p_id for (p_id,) in (
+            db.query(DismissedRecommendation.product_id)
+            .filter(
+                DismissedRecommendation.store_id == target_store_id,
+                DismissedRecommendation.target_date == effective_today
+            )
+            .all()
+        )
+    )
     recs = generate_store_recommendations(db, store_id=target_store_id, target_date=effective_today)
-    pending_orders = sum(1 for r in recs if r["product_id"] not in approved_product_ids)
+    pending_orders = sum(
+        1 for r in recs
+        if r["product_id"] not in approved_product_ids and r["product_id"] not in dismissed_product_ids
+    )
 
     KG_PER_UNIT_ASSUMPTION = 0.35  # assumption, not measured
 

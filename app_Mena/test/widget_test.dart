@@ -42,6 +42,7 @@ void main() {
               name: 'Mena Mikhail',
               role: UserRole.storeManager,
               token: 'test_token',
+              storeId: 1,
             ),
           ),
         ],
@@ -95,6 +96,7 @@ void main() {
               name: 'Mena Mikhail',
               role: UserRole.storeManager,
               token: 'test_token',
+              storeId: 1,
             ),
           ),
         ],
@@ -122,6 +124,7 @@ void main() {
               name: 'Mena Mikhail',
               role: UserRole.storeManager,
               token: 'test_token',
+              storeId: 1,
             ),
           ),
         ],
@@ -150,6 +153,7 @@ void main() {
               name: 'Mena Mikhail',
               role: UserRole.storeManager,
               token: 'test_token',
+              storeId: 1,
             ),
           ),
         ],
@@ -178,6 +182,7 @@ void main() {
               name: 'Auditor User',
               role: UserRole.inventoryAuditor,
               token: 'auditor_token',
+              storeId: 1,
             ),
           ),
         ],
@@ -212,6 +217,7 @@ void main() {
               name: 'Clerk User',
               role: UserRole.inventoryClerk,
               token: 'clerk_token',
+              storeId: 1,
             ),
           ),
         ],
@@ -282,6 +288,7 @@ void main() {
               name: 'Manager User',
               role: UserRole.storeManager,
               token: 'manager_token',
+              storeId: 1,
             ),
           ),
         ],
@@ -327,6 +334,7 @@ void main() {
               name: 'Manager User',
               role: UserRole.storeManager,
               token: 'manager_token',
+              storeId: 1,
             ),
           ),
           notificationsStateProvider.overrideWith(
@@ -337,6 +345,7 @@ void main() {
                 name: 'Manager User',
                 role: UserRole.storeManager,
                 token: 'manager_token',
+                storeId: 1,
               ),
               initial: NotificationsResult(items: [], unreadCount: 3),
             ),
@@ -396,6 +405,7 @@ void main() {
               name: 'Manager User',
               role: UserRole.storeManager,
               token: 'manager_token',
+              storeId: 1,
             ),
           ),
         ],
@@ -415,6 +425,8 @@ void main() {
 
     await tester.tap(find.text('Dismiss').first);
     await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
 
     expect(find.text('Alert postponed for 6 hours'), findsOneWidget);
     expect(find.byType(AlertCard), findsNWidgets(initialCount - 1));
@@ -432,6 +444,7 @@ void main() {
               name: 'Manager User',
               role: UserRole.storeManager,
               token: 'manager_token',
+              storeId: 1,
             ),
           ),
         ],
@@ -596,6 +609,7 @@ void main() {
               name: 'Manager User',
               role: UserRole.storeManager,
               token: 'manager_token',
+              storeId: 1,
             ),
           ),
         ],
@@ -614,14 +628,15 @@ void main() {
     await tester.tap(find.text('Accept Markdown').first);
     await tester.pumpAndSettle();
 
-    // Verify Markdown Applied is displayed on the card
-    expect(find.textContaining('Markdown Applied'), findsWidgets);
+    // Verify SnackBar and that Active Alerts decreased by 1
     expect(find.textContaining('Markdown applied for'), findsOneWidget);
-
-    // Verify Accept Markdown buttons decreased by 1
     expect(find.text('Accept Markdown'), findsNWidgets(initialAcceptCount - 1));
 
-    // Find the accepted card and verify it has NO Accept Markdown or Dismiss buttons
+    // Switch to Applied Markdowns history tab to verify moved card and read-only banner
+    await tester.tap(find.textContaining('Applied Markdowns'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Markdown Applied'), findsWidgets);
     final acceptedCardFinder = find.ancestor(
       of: find.textContaining('Markdown Applied').first,
       matching: find.byType(AlertCard),
@@ -644,6 +659,7 @@ void main() {
       name: 'Manager User',
       role: UserRole.storeManager,
       token: 'manager_token',
+      storeId: 1,
     );
 
     await tester.pumpWidget(
@@ -710,6 +726,7 @@ void main() {
       name: 'Manager User',
       role: UserRole.storeManager,
       token: 'manager_token',
+      storeId: 1,
     );
 
     await tester.pumpWidget(
@@ -736,11 +753,15 @@ void main() {
     await tester.tap(approveButtons.first);
     await tester.pumpAndSettle();
 
-    // Verify Avocados card now displays Approved checkmark
-    expect(find.text('Approved ✓'), findsWidgets);
-
-    // Verify Approve All count decreased by 1 (to 9)
+    // Verify Pending decreased and card moved out of Pending into Approved Orders
     expect(find.text('Approve All (9)'), findsOneWidget);
+    expect(find.text('Pending (9)'), findsOneWidget);
+    expect(find.text('Approved Orders (1)'), findsOneWidget);
+
+    // Switch to Approved Orders tab and verify Approved checkmark
+    await tester.tap(find.text('Approved Orders (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Approved ✓'), findsWidgets);
 
     // Switch to Dashboard tab
     await tester.tap(find.text('Dashboard'));
@@ -750,8 +771,8 @@ void main() {
     await tester.tap(find.text('Reorder'));
     await tester.pumpAndSettle();
 
-    // Verify card STILL displays Approved checkmark after returning
-    expect(find.text('Approved ✓'), findsWidgets);
+    // Verify Pending (9) and Approved Orders (1) persisted across tab switch
     expect(find.text('Approve All (9)'), findsOneWidget);
+    expect(find.text('Approved Orders (1)'), findsOneWidget);
   });
 }

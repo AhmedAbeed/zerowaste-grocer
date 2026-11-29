@@ -14,7 +14,12 @@ from app.models.models import (
     WasteLog,
     User,
     Notification,
-    AlertAction
+    AlertAction,
+    DismissedRecommendation,
+    MasterProduct,
+    ChatThread,
+    ChatParticipant,
+    ChatMessage
 )
 
 __all__ = [
@@ -29,5 +34,10 @@ __all__ = [
     "WasteLog",
     "User",
     "Notification",
-    "AlertAction"
+    "AlertAction",
+    "DismissedRecommendation",
+    "MasterProduct",
+    "ChatThread",
+    "ChatParticipant",
+    "ChatMessage"
 ]

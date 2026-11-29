@@ -14,6 +14,7 @@ class AppUser {
     required this.role,
     required this.token,
     this.storeId,
+    this.assignedStores = const [],
   });
 
   final String id;
@@ -21,7 +22,21 @@ class AppUser {
   final UserRole role;
   final String token;
   final int? storeId;
+  final List<int> assignedStores;
 
+  /// Effective list of authorized store IDs for this user.
+  /// Falls back to `[storeId!]` if [assignedStores] was not explicitly populated.
+  List<int> get effectiveAssignedStores {
+    if (assignedStores.isNotEmpty) return assignedStores;
+    if (storeId != null) return [storeId!];
+    return const [];
+  }
+
+  /// Returns true if this user is authorized to access [targetStoreId].
+  bool canAccessStore(int targetStoreId) {
+    if (role == UserRole.systemAdmin) return true;
+    return effectiveAssignedStores.contains(targetStoreId);
+  }
 
   AppUser copyWith({
     String? id,
@@ -29,6 +44,7 @@ class AppUser {
     UserRole? role,
     String? token,
     int? storeId,
+    List<int>? assignedStores,
   }) {
     return AppUser(
       id: id ?? this.id,
@@ -36,6 +52,7 @@ class AppUser {
       role: role ?? this.role,
       token: token ?? this.token,
       storeId: storeId ?? this.storeId,
+      assignedStores: assignedStores ?? this.assignedStores,
     );
   }
 }

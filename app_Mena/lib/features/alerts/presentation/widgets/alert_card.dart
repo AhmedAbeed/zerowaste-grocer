@@ -4,8 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../auth/domain/models/app_user.dart';
 import '../../../auth/presentation/auth_providers.dart';
-import '../../../catalog/presentation/catalog_providers.dart';
-import '../../../dashboard/presentation/dashboard_providers.dart';
 import '../../domain/models/spoilage_alert.dart';
 import '../alerts_providers.dart';
 
@@ -21,8 +19,25 @@ class AlertCard extends ConsumerStatefulWidget {
   ConsumerState<AlertCard> createState() => _AlertCardState();
 }
 
-class _AlertCardState extends ConsumerState<AlertCard> {
+class _AlertCardState extends ConsumerState<AlertCard> with SingleTickerProviderStateMixin {
   bool _isProcessing = false;
+
+  late final AnimationController _exitController = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 240),
+  );
+  late final Animation<double> _fadeAnimation = Tween<double>(begin: 1.0, end: 0.0).animate(
+    CurvedAnimation(parent: _exitController, curve: Curves.easeOut),
+  );
+  late final Animation<double> _sizeAnimation = Tween<double>(begin: 1.0, end: 0.0).animate(
+    CurvedAnimation(parent: _exitController, curve: Curves.easeInOut),
+  );
+
+  @override
+  void dispose() {
+    _exitController.dispose();
+    super.dispose();
+  }
 
   Color _getUrgencyColor(int daysToExpiry) {
     if (daysToExpiry <= 0) {
@@ -49,19 +64,19 @@ class _AlertCardState extends ConsumerState<AlertCard> {
 
     setState(() => _isProcessing = true);
     final alert = widget.alert;
+    final notifier = ref.read(alertsProvider.notifier);
 
     try {
-      final repository = ref.read(alertsRepositoryProvider);
-      await repository.acceptMarkdown(alert.id);
-
+      await notifier.acceptMarkdown(alert);
       if (!mounted) return;
 
-      ref.invalidate(alertsProvider);
-      ref.invalidate(dashboardMetricsProvider);
-      ref.invalidate(productsProvider);
-      ref.invalidate(productBatchesProvider);
+      final messenger = ScaffoldMessenger.of(context);
+      await _exitController.forward();
+      if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
+      notifier.commitAcceptedLocally(alert);
+
+      messenger.showSnackBar(
         SnackBar(
           content: Text('Markdown applied for ${alert.productName}'),
           backgroundColor: AppColors.safe,
@@ -87,17 +102,19 @@ class _AlertCardState extends ConsumerState<AlertCard> {
   Future<void> _handleDismiss() async {
     setState(() => _isProcessing = true);
     final alert = widget.alert;
+    final notifier = ref.read(alertsProvider.notifier);
 
     try {
-      final repository = ref.read(alertsRepositoryProvider);
-      await repository.dismiss(alert.batchId ?? alert.id);
-
+      await notifier.dismissAlert(alert);
       if (!mounted) return;
 
-      ref.invalidate(alertsProvider);
-      ref.invalidate(dashboardMetricsProvider);
+      final messenger = ScaffoldMessenger.of(context);
+      await _exitController.forward();
+      if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
+      notifier.commitDismissedLocally(alert);
+
+      messenger.showSnackBar(
         const SnackBar(
           content: Text('Alert postponed for 6 hours'),
           backgroundColor: AppColors.textSecondary,
@@ -389,12 +406,19 @@ class _AlertCardState extends ConsumerState<AlertCard> {
     );
 
     if (isDismissed) {
-      return Opacity(
+      cardContent = Opacity(
         opacity: 0.6,
         child: cardContent,
       );
     }
 
-    return cardContent;
+    return SizeTransition(
+      sizeFactor: _sizeAnimation,
+      axisAlignment: -1.0,
+      child: FadeTransition(
+        opacity: _fadeAnimation,
+        child: cardContent,
+      ),
+    );
   }
 }

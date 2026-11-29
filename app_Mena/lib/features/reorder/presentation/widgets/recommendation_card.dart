@@ -6,7 +6,6 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../auth/domain/models/app_user.dart';
 import '../../../auth/presentation/auth_providers.dart';
 import '../../../catalog/domain/models/product.dart';
-import '../../../dashboard/presentation/dashboard_providers.dart';
 import '../../domain/models/recommendation.dart';
 import '../reorder_providers.dart';
 
@@ -22,9 +21,27 @@ class RecommendationCard extends ConsumerStatefulWidget {
   ConsumerState<RecommendationCard> createState() => _RecommendationCardState();
 }
 
-class _RecommendationCardState extends ConsumerState<RecommendationCard> {
+class _RecommendationCardState extends ConsumerState<RecommendationCard>
+    with SingleTickerProviderStateMixin {
   bool _isXaiExpanded = false;
   bool _isProcessing = false;
+
+  late final AnimationController _exitController = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 240),
+  );
+  late final Animation<double> _fadeAnimation = Tween<double>(begin: 1.0, end: 0.0).animate(
+    CurvedAnimation(parent: _exitController, curve: Curves.easeOut),
+  );
+  late final Animation<double> _sizeAnimation = Tween<double>(begin: 1.0, end: 0.0).animate(
+    CurvedAnimation(parent: _exitController, curve: Curves.easeInOut),
+  );
+
+  @override
+  void dispose() {
+    _exitController.dispose();
+    super.dispose();
+  }
 
   Color _getCategoryColor(ProductCategory category, bool isDark) {
     if (isDark) {
@@ -56,17 +73,6 @@ class _RecommendationCardState extends ConsumerState<RecommendationCard> {
     }
   }
 
-  Color _getStatusColor(RecommendationStatus status) {
-    switch (status) {
-      case RecommendationStatus.pending:
-        return AppColors.warning;
-      case RecommendationStatus.approved:
-        return AppColors.safe;
-      case RecommendationStatus.overridden:
-        return AppColors.forestGreen;
-    }
-  }
-
   String _getStatusLabel(RecommendationStatus status) {
     switch (status) {
       case RecommendationStatus.pending:
@@ -75,6 +81,21 @@ class _RecommendationCardState extends ConsumerState<RecommendationCard> {
         return 'Approved';
       case RecommendationStatus.overridden:
         return 'Overridden';
+      case RecommendationStatus.dismissed:
+        return 'Dismissed';
+    }
+  }
+
+  Color _getStatusColor(RecommendationStatus status) {
+    switch (status) {
+      case RecommendationStatus.pending:
+        return AppColors.warning;
+      case RecommendationStatus.approved:
+        return AppColors.safe;
+      case RecommendationStatus.overridden:
+        return AppColors.forestGreen;
+      case RecommendationStatus.dismissed:
+        return AppColors.textSecondary;
     }
   }
 
@@ -94,9 +115,9 @@ class _RecommendationCardState extends ConsumerState<RecommendationCard> {
     setState(() => _isProcessing = true);
     final storeId = ref.read(activeStoreIdProvider);
     final rec = widget.recommendation;
+    final notifier = ref.read(recommendationsProvider.notifier);
 
     try {
-      final repository = ref.read(reorderRepositoryProvider);
       final request = ApprovalRequest(
         storeId: storeId,
         items: [
@@ -108,15 +129,19 @@ class _RecommendationCardState extends ConsumerState<RecommendationCard> {
         ],
       );
 
-      final success = await repository.approve(request);
-
+      final success = await notifier.approveRequest(request);
       if (!mounted) return;
 
       if (success) {
-        ref.invalidate(recommendationsProvider);
-        ref.invalidate(dashboardMetricsProvider);
+        final messenger = ScaffoldMessenger.of(context);
+        await _exitController.forward();
+        if (!mounted) return;
 
-        ScaffoldMessenger.of(context).showSnackBar(
+        notifier.commitApprovedLocally([
+          (rec: rec, finalQty: rec.recommendedQty, reason: null),
+        ]);
+
+        messenger.showSnackBar(
           SnackBar(
             content: Text('Order approved for ${rec.productName}'),
             backgroundColor: AppColors.safe,
@@ -129,6 +154,56 @@ class _RecommendationCardState extends ConsumerState<RecommendationCard> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Failed to approve: $e'),
+          backgroundColor: AppColors.critical,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isProcessing = false);
+      }
+    }
+  }
+
+  Future<void> _handleDismiss() async {
+    final user = ref.read(currentUserProvider);
+    if (user?.role != UserRole.storeManager) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Access Restricted: Only Store Managers can dismiss recommendations.'),
+          backgroundColor: AppColors.critical,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    setState(() => _isProcessing = true);
+    final rec = widget.recommendation;
+    final notifier = ref.read(recommendationsProvider.notifier);
+
+    try {
+      await notifier.dismissRequest(rec.productId);
+      if (!mounted) return;
+
+      final messenger = ScaffoldMessenger.of(context);
+      await _exitController.forward();
+      if (!mounted) return;
+
+      notifier.commitDismissedLocally(rec.productId);
+
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Dismissed recommendation for ${rec.productName}'),
+          backgroundColor: AppColors.textSecondary,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to dismiss: $e'),
           backgroundColor: AppColors.critical,
           behavior: SnackBarBehavior.floating,
         ),
@@ -337,9 +412,9 @@ class _RecommendationCardState extends ConsumerState<RecommendationCard> {
     setState(() => _isProcessing = true);
     final storeId = ref.read(activeStoreIdProvider);
     final rec = widget.recommendation;
+    final notifier = ref.read(recommendationsProvider.notifier);
 
     try {
-      final repository = ref.read(reorderRepositoryProvider);
       final request = ApprovalRequest(
         storeId: storeId,
         items: [
@@ -351,8 +426,7 @@ class _RecommendationCardState extends ConsumerState<RecommendationCard> {
         ],
       );
 
-      final success = await repository.approve(request);
-
+      final success = await notifier.approveRequest(request);
       if (!mounted) return;
 
       if (success) {
@@ -361,10 +435,15 @@ class _RecommendationCardState extends ConsumerState<RecommendationCard> {
           return {...state, rec.productId: reason};
         });
 
-        ref.invalidate(recommendationsProvider);
-        ref.invalidate(dashboardMetricsProvider);
+        final messenger = ScaffoldMessenger.of(context);
+        await _exitController.forward();
+        if (!mounted) return;
 
-        ScaffoldMessenger.of(context).showSnackBar(
+        notifier.commitApprovedLocally([
+          (rec: rec, finalQty: finalQty, reason: reason),
+        ]);
+
+        messenger.showSnackBar(
           SnackBar(
             content: Text('Overridden order set to $finalQty units ($reason)'),
             backgroundColor: AppColors.safe,
@@ -402,15 +481,20 @@ class _RecommendationCardState extends ConsumerState<RecommendationCard> {
     final overrideReasonMap = ref.watch(recommendationOverrideReasonsProvider);
     final storedReason = overrideReasonMap[rec.productId];
 
-    return Card(
-      elevation: 1.5,
-      color: context.surfaceColor,
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: context.cardBorderColor),
-      ),
-      child: Padding(
+    return SizeTransition(
+      sizeFactor: _sizeAnimation,
+      axisAlignment: -1.0,
+      child: FadeTransition(
+        opacity: _fadeAnimation,
+        child: Card(
+          elevation: 1.5,
+          color: context.surfaceColor,
+          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(color: context.cardBorderColor),
+          ),
+          child: Padding(
         padding: const EdgeInsets.all(16.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -492,92 +576,108 @@ class _RecommendationCardState extends ConsumerState<RecommendationCard> {
 
             SizedBox(height: 12),
 
-            // 3. Recommended Qty (large and bold)
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Order: ${isPending ? rec.recommendedQty : rec.approvedQty} units',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        color: context.primaryBrand,
-                      ),
-                    ),
-                    if (isOverridden)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text(
-                          'Override Reason: ${storedReason ?? "Manager Judgment"}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                            color: context.textSecondaryColor,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                // Action Buttons
-                if (isPending && canApprove)
-                  Row(
+            // 3. Recommended Qty (large and bold) + Actions
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      TextButton(
-                        onPressed: _isProcessing ? null : _showOverrideDialog,
-                        style: TextButton.styleFrom(
-                          foregroundColor: AppColors.textSecondary,
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                      Text(
+                        'Order: ${isPending ? rec.recommendedQty : rec.approvedQty} units',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          color: context.primaryBrand,
                         ),
-                        child: const Text('Override'),
                       ),
-                      const SizedBox(width: 4),
-                      ElevatedButton(
-                        onPressed: _isProcessing ? null : _handleApprove,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.forestGreen,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
+                      if (isOverridden)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            'Override Reason: ${storedReason ?? "Manager Judgment"}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              color: context.textSecondaryColor,
+                            ),
                           ),
-                          elevation: 0,
                         ),
-                        child: _isProcessing
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : const Text('Approve'),
-                      ),
                     ],
-                  )
-                else if (!isPending)
-                  Chip(
-                    avatar: const Icon(Icons.check_circle_rounded, color: AppColors.safe, size: 18),
-                    label: Text(
-                      isOverridden ? 'Overridden ✓' : 'Approved ✓',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: isOverridden ? AppColors.forestGreen : AppColors.safe,
-                        fontSize: 12,
-                      ),
-                    ),
-                    backgroundColor: (isOverridden ? AppColors.forestGreen : AppColors.safe)
-                        .withValues(alpha: 0.1),
-                    side: BorderSide(
-                      color: (isOverridden ? AppColors.forestGreen : AppColors.safe)
-                          .withValues(alpha: 0.3),
-                    ),
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
                   ),
-              ],
+                  // Action Buttons
+                  if (isPending && canApprove)
+                    Wrap(
+                      spacing: 4,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        TextButton(
+                          onPressed: _isProcessing ? null : _handleDismiss,
+                          style: TextButton.styleFrom(
+                            foregroundColor: context.textSecondaryColor,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                          child: const Text('Dismiss'),
+                        ),
+                        TextButton(
+                          onPressed: _isProcessing ? null : _showOverrideDialog,
+                          style: TextButton.styleFrom(
+                            foregroundColor: context.textSecondaryColor,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                          child: const Text('Override'),
+                        ),
+                        ElevatedButton(
+                          onPressed: _isProcessing ? null : _handleApprove,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.forestGreen,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            elevation: 0,
+                          ),
+                          child: _isProcessing
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Text('Approve'),
+                        ),
+                      ],
+                    )
+                  else if (!isPending)
+                    Chip(
+                      avatar: const Icon(Icons.check_circle_rounded, color: AppColors.safe, size: 18),
+                      label: Text(
+                        isOverridden ? 'Overridden ✓' : 'Approved ✓',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: isOverridden ? AppColors.forestGreen : AppColors.safe,
+                          fontSize: 12,
+                        ),
+                      ),
+                      backgroundColor: (isOverridden ? AppColors.forestGreen : AppColors.safe)
+                          .withValues(alpha: 0.1),
+                      side: BorderSide(
+                        color: (isOverridden ? AppColors.forestGreen : AppColors.safe)
+                            .withValues(alpha: 0.3),
+                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                    ),
+                ],
+              ),
             ),
 
             const SizedBox(height: 8),
@@ -713,6 +813,8 @@ class _RecommendationCardState extends ConsumerState<RecommendationCard> {
           ],
         ),
       ),
+    ),
+    ),
     );
   }
 

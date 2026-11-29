@@ -9,8 +9,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 from app.api.v1 import api_v1_router
 from app.db.base import Base
+from app.db.schema_migrations import ensure_group4_schema
 from app.db.session import SessionLocal, engine
 import app.models  # Ensure all models are registered on Base
+from app.services.admin_service import ensure_master_catalog_seeded
 from app.services.reorder_service import warm_sigma_cache
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -46,12 +48,13 @@ def create_markdown_scheduler() -> BackgroundScheduler:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Ensure any new tables are created idempotently
-    Base.metadata.create_all(bind=engine)
+    # Ensure any new tables & Group 4 columns exist idempotently
+    ensure_group4_schema(engine)
 
-    # Application startup: warm rolling residual sigma cache for all products across all stores
+    # Application startup: seed Master Catalog if needed & warm rolling residual sigma cache
     db = SessionLocal()
     try:
+        ensure_master_catalog_seeded(db)
         from datetime import date, timedelta
         today = date.today()
         w1 = warm_sigma_cache(db, today)

@@ -8,9 +8,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 class AppConfig {
   AppConfig({
     String? baseUrl,
+    bool? useMockData,
     this.connectTimeout = const Duration(seconds: 15),
     this.receiveTimeout = const Duration(seconds: 15),
-  }) : baseUrl = baseUrl ?? defaultBaseUrl;
+  })  : baseUrl = baseUrl ?? defaultBaseUrl,
+        useMockData = useMockData ?? defaultUseMockData;
+
+  /// Set via `--dart-define=USE_MOCK_DATA=true` or change [defaultValue] to true
+  /// to run with the in-memory [MockDatabase] without a running Python backend.
+  static const bool defaultUseMockData = bool.fromEnvironment(
+    'USE_MOCK_DATA',
+    defaultValue: false,
+  );
+
+  /// Whether the app should route repositories and demo screens to [MockDatabase].
+  final bool useMockData;
 
   /// Base URL for the backend REST APIs (/api/v1).
   final String baseUrl;

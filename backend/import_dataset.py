@@ -19,6 +19,7 @@ if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
 from app.db.base import Base
+from app.db.seed_users import seed_default_users
 from app.models.models import (
     Store,
     Category,
@@ -31,7 +32,6 @@ from app.models.models import (
     WasteLog,
     User
 )
-from app.core.security import get_password_hash
 
 # Ensure deterministic generation for simulated fields
 random.seed(42)
@@ -164,16 +164,8 @@ def import_dataset(
 
         # 4. Seed Staff Users for Authentication
         print("[4/6] Seeding default staff users...")
-        users_data = [
-            {"username": "clerk", "email": "clerk@zerowaste.com", "hashed_password": get_password_hash("clerk123"), "full_name": "Inventory Clerk", "role": "clerk", "store_id": 1},
-            {"username": "auditor", "email": "auditor@zerowaste.com", "hashed_password": get_password_hash("auditor123"), "full_name": "Inventory Auditor", "role": "auditor", "store_id": 1},
-            {"username": "manager", "email": "manager@zerowaste.com", "hashed_password": get_password_hash("password123"), "full_name": "Store Manager", "role": "manager", "store_id": 1},
-            {"username": "admin", "email": "admin@zerowaste.com", "hashed_password": get_password_hash("admin123"), "full_name": "Enterprise Admin", "role": "admin", "store_id": None},
-        ]
-        for ud in users_data:
-            db.add(User(**ud))
-        db.commit()
-        print(f"      Seeded {len(users_data)} users.")
+        inserted_users = seed_default_users(db)
+        print(f"      Seeded {inserted_users} users.")
 
         # 5. Import Daily Exogenous Telemetry (1 file per grocer: sales_grocer{g}_1_0.csv)
         print("\n[5/6] Importing Daily Exogenous Telemetry (per store)...")

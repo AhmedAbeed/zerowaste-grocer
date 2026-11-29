@@ -2,8 +2,11 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/config/app_config.dart';
+import '../../../../core/mock/mock_database.dart';
 import '../../../../core/network/dio_client.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../auth/presentation/auth_providers.dart';
 import '../../domain/models/product.dart';
 import '../catalog_providers.dart';
 
@@ -66,6 +69,31 @@ class _IncomingBatchDialogState extends ConsumerState<IncomingBatchDialog> {
     setState(() => _isSubmitting = true);
 
     try {
+      if (ref.read(appConfigProvider).useMockData) {
+        MockDatabase.instance.addIncomingBatch(
+          storeId: widget.storeId,
+          productId: _selectedProduct!.id,
+          batchId: _batchIdController.text.trim(),
+          quantity: int.parse(_quantityController.text.trim()),
+          expirationDate: _selectedDate,
+          user: ref.read(currentUserProvider),
+        );
+        if (!mounted) return;
+        ref.invalidate(productsProvider);
+        ref.invalidate(productBatchesProvider(_selectedProduct!.id));
+        Navigator.of(context).pop();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Batch ${_batchIdController.text.trim()} added. Product stock updated.',
+            ),
+            backgroundColor: AppColors.safe,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
+
       final dio = ref.read(dioProvider);
       final expirationDateStr =
           '${_selectedDate.year.toString().padLeft(4, '0')}-${_selectedDate.month.toString().padLeft(2, '0')}-${_selectedDate.day.toString().padLeft(2, '0')}';
@@ -97,7 +125,9 @@ class _IncomingBatchDialogState extends ConsumerState<IncomingBatchDialog> {
       }
     } on DioException catch (e) {
       if (!mounted) return;
-      final msg = e.response?.data?['detail'] ?? e.message ?? 'Failed to add batch';
+      final data = e.response?.data;
+      final detail = data is Map ? data['detail'] : null;
+      final msg = detail ?? e.message ?? 'Failed to add batch';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Error: $msg'),

@@ -1,26 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/network/dio_client.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../auth/presentation/auth_providers.dart';
+import '../../../messaging/presentation/messaging_providers.dart';
+import '../../domain/models/admin_models.dart';
+import '../admin_providers.dart';
+import '../widgets/manage_branch_catalog_dialog.dart';
+import '../widgets/manage_staff_dialog.dart';
+import '../widgets/master_catalog_tab.dart';
 
-/// Admin branch list provider
-final adminBranchesProvider = FutureProvider<List<Map<String, dynamic>>>((ref) async {
-  final dio = ref.watch(dioProvider);
-  final response = await dio.get('/admin/branches');
-  final list = response.data as List<dynamic>;
-  return list.cast<Map<String, dynamic>>();
-});
+export '../admin_providers.dart';
 
-/// Admin global analytics provider
-final adminGlobalAnalyticsProvider = FutureProvider<Map<String, dynamic>>((ref) async {
-  final dio = ref.watch(dioProvider);
-  final response = await dio.get('/admin/analytics/global');
-  return response.data as Map<String, dynamic>;
-});
-
+/// Comprehensive Branch Control Hub & Global Master Catalog screen for Enterprise Admin.
 class BranchesScreen extends ConsumerStatefulWidget {
   const BranchesScreen({super.key});
 
@@ -32,8 +26,8 @@ class _BranchesScreenState extends ConsumerState<BranchesScreen> {
   void _openCreateBranchDialog() {
     final nameController = TextEditingController();
     final locationController = TextEditingController();
-    final managerIdController = TextEditingController();
     final formKey = GlobalKey<FormState>();
+    bool seedDefaultCatalog = true;
     bool isSaving = false;
 
     showDialog(
@@ -41,49 +35,89 @@ class _BranchesScreenState extends ConsumerState<BranchesScreen> {
       builder: (dialogCtx) => StatefulBuilder(
         builder: (context, setDialogState) {
           return AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             title: const Row(
               children: [
                 Icon(Icons.add_business_rounded, color: AppColors.forestGreen),
                 SizedBox(width: 8),
-                Text('Create Branch', style: TextStyle(fontWeight: FontWeight.bold)),
+                Expanded(
+                  child: Text(
+                    'Create Branch',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
               ],
             ),
-            content: Form(
-              key: formKey,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextFormField(
-                      controller: nameController,
-                      decoration: const InputDecoration(
-                        labelText: 'Branch Name',
-                        hintText: 'e.g., Downtown Metro Superstore',
-                        border: OutlineInputBorder(),
+            content: SizedBox(
+              width: 420,
+              child: Form(
+                key: formKey,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextFormField(
+                        controller: nameController,
+                        enabled: !isSaving,
+                        decoration: const InputDecoration(
+                          labelText: 'Branch Name',
+                          hintText: 'e.g., Downtown Metro Superstore',
+                          border: OutlineInputBorder(),
+                        ),
+                        validator: (v) =>
+                            v == null || v.trim().isEmpty ? 'Required' : null,
                       ),
-                      validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: locationController,
-                      decoration: const InputDecoration(
-                        labelText: 'Location / City',
-                        hintText: 'e.g., Block 5, Central Ave',
-                        border: OutlineInputBorder(),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: locationController,
+                        enabled: !isSaving,
+                        decoration: const InputDecoration(
+                          labelText: 'Location / City',
+                          hintText: 'e.g., Block 5, Central Ave',
+                          border: OutlineInputBorder(),
+                        ),
+                        validator: (v) =>
+                            v == null || v.trim().isEmpty ? 'Required' : null,
                       ),
-                      validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: managerIdController,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'Manager User ID (Optional)',
-                        hintText: 'e.g., 1',
-                        border: OutlineInputBorder(),
+                      const SizedBox(height: 12),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text(
+                          'Pre-seed Standard 15 SKUs',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        subtitle: const Text(
+                          'Populate initial assortment from Global Master Catalog (disable for an empty customizable catalog).',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        value: seedDefaultCatalog,
+                        activeThumbColor: AppColors.forestGreen,
+                        onChanged: isSaving
+                            ? null
+                            : (val) =>
+                                setDialogState(() => seedDefaultCatalog = val),
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 6),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: AppColors.forestGreen.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          'Automatically provisions default Manager, Auditor, and Clerk accounts assigned to this new branch.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: context.textSecondaryColor,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -100,32 +134,29 @@ class _BranchesScreenState extends ConsumerState<BranchesScreen> {
                         final messenger = ScaffoldMessenger.of(context);
                         setDialogState(() => isSaving = true);
                         try {
-                          final dio = ref.read(dioProvider);
-                          final mgrId = int.tryParse(managerIdController.text.trim());
-                          final payload = <String, dynamic>{
-                            'name': nameController.text.trim(),
-                            'location': locationController.text.trim(),
-                            'manager_id': ?mgrId,
-                          };
-                          await dio.post('/admin/branches', data: payload);
+                          final created = await ref
+                              .read(adminRepositoryProvider)
+                              .createBranch(
+                                name: nameController.text.trim(),
+                                location: locationController.text.trim(),
+                                seedDefaultCatalog: seedDefaultCatalog,
+                              );
                           ref.invalidate(adminBranchesProvider);
                           ref.invalidate(adminGlobalAnalyticsProvider);
                           ref.invalidate(storesProvider);
+                          ref.invalidate(chatThreadsProvider);
                           if (dialogCtx.mounted) {
                             Navigator.of(dialogCtx).pop();
                           }
-                          messenger.showSnackBar(
-                            const SnackBar(
-                              content: Text('Branch created successfully!'),
-                              backgroundColor: AppColors.safe,
-                            ),
-                          );
+                          if (!mounted) return;
+                          _showGeneratedCredentialsDialog(created);
                         } catch (e) {
                           setDialogState(() => isSaving = false);
                           messenger.showSnackBar(
                             SnackBar(
-                              content: Text('Failed: $e'),
+                              content: Text('Failed to create branch: $e'),
                               backgroundColor: AppColors.critical,
+                              behavior: SnackBarBehavior.floating,
                             ),
                           );
                         }
@@ -138,9 +169,12 @@ class _BranchesScreenState extends ConsumerState<BranchesScreen> {
                     ? const SizedBox(
                         width: 16,
                         height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
                       )
-                    : const Text('Create'),
+                    : const Text('Create Branch'),
               ),
             ],
           );
@@ -149,11 +183,138 @@ class _BranchesScreenState extends ConsumerState<BranchesScreen> {
     );
   }
 
-  void _openBroadcastDialog() {
-    final titleController = TextEditingController();
+  void _showGeneratedCredentialsDialog(AdminBranchSummary created) {
+    final creds = created.generatedAccounts;
+    showDialog(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Row(
+          children: [
+            Icon(Icons.check_circle_rounded, color: AppColors.safe),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Branch & Accounts Created',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 440,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '${created.name} (#${created.id}) created with ${created.productCount} catalog SKUs and ${creds.length} staff accounts:',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: context.textSecondaryColor,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ...creds.map(
+                  (c) => Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: context.surfaceColor,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: context.cardBorderColor),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                c.roleLabel,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                  color: context.primaryBrand,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Email: ${c.email}',
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                              Text(
+                                'Password: ${c.defaultPassword}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: context.textSecondaryColor,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Copy ${c.roleLabel} Credentials',
+                          icon: const Icon(Icons.copy_rounded, size: 18),
+                          onPressed: () {
+                            Clipboard.setData(
+                              ClipboardData(
+                                text: '${c.email} / ${c.defaultPassword}',
+                              ),
+                            );
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content:
+                                    Text('Copied ${c.email} credentials'),
+                                backgroundColor: AppColors.safe,
+                                behavior: SnackBarBehavior.floating,
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          if (creds.isNotEmpty)
+            TextButton.icon(
+              onPressed: () {
+                final summary = creds
+                    .map((c) => '${c.roleLabel}: ${c.email} / ${c.defaultPassword}')
+                    .join('\n');
+                Clipboard.setData(ClipboardData(text: summary));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Copied all branch credentials'),
+                    backgroundColor: AppColors.safe,
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+              },
+              icon: const Icon(Icons.copy_all_rounded, size: 18),
+              label: const Text('Copy All'),
+            ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.forestGreen,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Done'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _openManagersCircularDialog() {
     final messageController = TextEditingController();
-    String priority = 'normal';
-    int? targetStoreId;
     final formKey = GlobalKey<FormState>();
     bool isSending = false;
 
@@ -161,14 +322,17 @@ class _BranchesScreenState extends ConsumerState<BranchesScreen> {
       context: context,
       builder: (dialogCtx) => StatefulBuilder(
         builder: (context, setDialogState) {
-          final branchesAsync = ref.watch(adminBranchesProvider);
-
           return AlertDialog(
             title: const Row(
               children: [
                 Icon(Icons.campaign_rounded, color: AppColors.forestGreen),
                 SizedBox(width: 8),
-                Text('Dispatch Broadcast', style: TextStyle(fontWeight: FontWeight.bold)),
+                Expanded(
+                  child: Text(
+                    'Post Managers Circular',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
               ],
             ),
             content: Form(
@@ -176,58 +340,27 @@ class _BranchesScreenState extends ConsumerState<BranchesScreen> {
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    TextFormField(
-                      controller: titleController,
-                      decoration: const InputDecoration(
-                        labelText: 'Announcement Title',
-                        hintText: 'e.g., Critical Spoilage Notice',
-                        border: OutlineInputBorder(),
+                    Text(
+                      'This circular is posted directly into the shared Managers Group thread for all Store Managers.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: context.textSecondaryColor,
                       ),
-                      validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
                     ),
                     const SizedBox(height: 12),
                     TextFormField(
                       controller: messageController,
-                      maxLines: 3,
+                      maxLines: 4,
                       decoration: const InputDecoration(
-                        labelText: 'Message Body',
+                        labelText: 'Circular Message',
+                        hintText:
+                            'e.g., Audit dairy & produce batches before 6 PM closing today.',
                         border: OutlineInputBorder(),
                       ),
-                      validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
-                    ),
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<int?>(
-                      initialValue: targetStoreId,
-                      decoration: const InputDecoration(
-                        labelText: 'Target Branch',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: [
-                        const DropdownMenuItem<int?>(
-                          value: null,
-                          child: Text('All Branches (Global Broadcast)'),
-                        ),
-                        if (branchesAsync.hasValue)
-                          ...branchesAsync.value!.map((b) => DropdownMenuItem<int?>(
-                                value: b['id'] as int,
-                                child: Text('${b['name']} (#${b['id']})'),
-                              )),
-                      ],
-                      onChanged: (v) => setDialogState(() => targetStoreId = v),
-                    ),
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      initialValue: priority,
-                      decoration: const InputDecoration(
-                        labelText: 'Priority Level',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: const [
-                        DropdownMenuItem(value: 'normal', child: Text('Normal Priority')),
-                        DropdownMenuItem(value: 'urgent', child: Text('Urgent Alert')),
-                      ],
-                      onChanged: (v) => setDialogState(() => priority = v ?? 'normal'),
+                      validator: (v) =>
+                          v == null || v.trim().isEmpty ? 'Required' : null,
                     ),
                   ],
                 ),
@@ -246,20 +379,20 @@ class _BranchesScreenState extends ConsumerState<BranchesScreen> {
                         final messenger = ScaffoldMessenger.of(context);
                         setDialogState(() => isSending = true);
                         try {
-                          final dio = ref.read(dioProvider);
-                          await dio.post('/admin/broadcast', data: {
-                            'title': titleController.text.trim(),
-                            'message': messageController.text.trim(),
-                            'target_store_id': targetStoreId,
-                            'priority': priority,
-                          });
+                          await ref
+                              .read(chatThreadsProvider.notifier)
+                              .postManagersCircular(
+                                messageController.text.trim(),
+                              );
                           if (dialogCtx.mounted) {
                             Navigator.of(dialogCtx).pop();
                           }
                           messenger.showSnackBar(
                             const SnackBar(
-                              content: Text('Broadcast sent successfully!'),
+                              content:
+                                  Text('Circular posted to Managers Group!'),
                               backgroundColor: AppColors.safe,
+                              behavior: SnackBarBehavior.floating,
                             ),
                           );
                         } catch (e) {
@@ -268,6 +401,7 @@ class _BranchesScreenState extends ConsumerState<BranchesScreen> {
                             SnackBar(
                               content: Text('Failed: $e'),
                               backgroundColor: AppColors.critical,
+                              behavior: SnackBarBehavior.floating,
                             ),
                           );
                         }
@@ -280,9 +414,12 @@ class _BranchesScreenState extends ConsumerState<BranchesScreen> {
                     ? const SizedBox(
                         width: 16,
                         height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
                       )
-                    : const Text('Send Broadcast'),
+                    : const Text('Post Circular'),
               ),
             ],
           );
@@ -297,240 +434,396 @@ class _BranchesScreenState extends ConsumerState<BranchesScreen> {
     final globalAsync = ref.watch(adminGlobalAnalyticsProvider);
     final activeStoreId = ref.watch(activeStoreIdProvider);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Enterprise Branches', style: TextStyle(fontWeight: FontWeight.bold)),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.campaign_rounded),
-            tooltip: 'Dispatch Broadcast',
-            onPressed: _openBroadcastDialog,
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text(
+            'Branch Control Hub',
+            style: TextStyle(fontWeight: FontWeight.bold),
           ),
-          IconButton(
-            icon: const Icon(Icons.refresh_rounded),
-            tooltip: 'Refresh',
-            onPressed: () {
-              ref.invalidate(adminBranchesProvider);
-              ref.invalidate(adminGlobalAnalyticsProvider);
-            },
-          ),
-        ],
-      ),
-      body: RefreshIndicator(
-        onRefresh: () async {
-          ref.invalidate(adminBranchesProvider);
-          ref.invalidate(adminGlobalAnalyticsProvider);
-        },
-        child: SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Global aggregated KPI banner
-              globalAsync.when(
-                data: (g) => Card(
-                  elevation: 2,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  color: AppColors.forestGreen.withValues(alpha: 0.1),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Row(
-                          children: [
-                            Icon(Icons.public_rounded, color: AppColors.forestGreen),
-                            SizedBox(width: 8),
-                            Text(
-                              'Global Enterprise Overview',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.forestGreen,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceAround,
-                          children: [
-                            _buildKpiItem('Total Stores', '${g['total_stores']}'),
-                            _buildKpiItem('Total SKUs', '${g['total_products']}'),
-                            _buildKpiItem('Active Stock', '${g['total_active_stock']}'),
-                            _buildKpiItem('Saved Food', '${g['total_diverted_kg']} kg'),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                loading: () => const LinearProgressIndicator(),
-                error: (error, stackTrace) => const SizedBox.shrink(),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.campaign_rounded),
+              tooltip: 'Post Managers Circular',
+              onPressed: _openManagersCircularDialog,
+            ),
+            IconButton(
+              icon: const Icon(Icons.refresh_rounded),
+              tooltip: 'Refresh',
+              onPressed: () {
+                ref.invalidate(adminBranchesProvider);
+                ref.invalidate(adminGlobalAnalyticsProvider);
+                ref.invalidate(masterCatalogProvider);
+              },
+            ),
+          ],
+          bottom: const TabBar(
+            indicatorColor: Colors.white,
+            labelColor: Colors.white,
+            unselectedLabelColor: Colors.white70,
+            tabs: [
+              Tab(
+                icon: Icon(Icons.storefront_rounded, size: 18),
+                text: 'Branches',
               ),
-              const SizedBox(height: 16),
-              const Text(
-                'Retail Store Branches',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 8),
-              branchesAsync.when(
-                data: (branches) {
-                  if (branches.isEmpty) {
-                    return const Center(child: Text('No branches registered yet.'));
-                  }
-                  return ListView.separated(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: branches.length,
-                    separatorBuilder: (context, index) => const SizedBox(height: 10),
-                    itemBuilder: (context, index) {
-                      final b = branches[index];
-                      final storeId = b['id'] as int;
-                      final isSelected = storeId == activeStoreId;
-                      final mgr = b['manager'] as Map<String, dynamic>?;
-
-                      return Card(
-                        elevation: isSelected ? 3 : 1,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          side: isSelected
-                              ? const BorderSide(color: AppColors.forestGreen, width: 2)
-                              : BorderSide.none,
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  CircleAvatar(
-                                    backgroundColor: isSelected
-                                        ? AppColors.forestGreen
-                                        : Colors.grey.withValues(alpha: 0.2),
-                                    child: Text(
-                                      '#$storeId',
-                                      style: TextStyle(
-                                        color: isSelected ? Colors.white : Colors.black87,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          b['name'] as String? ?? 'Branch #$storeId',
-                                          style: const TextStyle(
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                        Text(
-                                          b['location'] as String? ?? '',
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            color: Colors.grey.shade600,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  if (isSelected)
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                      decoration: BoxDecoration(
-                                        color: AppColors.forestGreen.withValues(alpha: 0.2),
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: const Text(
-                                        'Active Selection',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.bold,
-                                          color: AppColors.forestGreen,
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                              const Divider(height: 20),
-                              Row(
-                                children: [
-                                  Icon(Icons.person_outline_rounded, size: 18, color: Colors.grey.shade600),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    mgr != null
-                                        ? 'Manager: ${mgr['full_name']} (${mgr['email']})'
-                                        : 'Manager: None assigned',
-                                    style: const TextStyle(fontSize: 13),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              Row(
-                                children: [
-                                  Icon(Icons.inventory_2_outlined, size: 18, color: Colors.grey.shade600),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    '${b['product_count']} Products  •  ${b['active_stock']} Units in Stock',
-                                    style: const TextStyle(fontSize: 13),
-                                  ),
-                                  const Spacer(),
-                                  OutlinedButton.icon(
-                                    onPressed: () {
-                                      ref.read(activeStoreIdProvider.notifier).state = storeId;
-                                      context.go('/catalog');
-                                    },
-                                    icon: const Icon(Icons.arrow_forward_rounded, size: 16),
-                                    label: const Text('View Catalog'),
-                                    style: OutlinedButton.styleFrom(
-                                      visualDensity: VisualDensity.compact,
-                                      foregroundColor: AppColors.forestGreen,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  );
-                },
-                loading: () => const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(32),
-                    child: CircularProgressIndicator(),
-                  ),
-                ),
-                error: (e, stackTrace) => Center(child: Text('Error loading branches: $e')),
+              Tab(
+                icon: Icon(Icons.inventory_2_rounded, size: 18),
+                text: 'Master Catalog',
               ),
             ],
           ),
         ),
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _openCreateBranchDialog,
-        backgroundColor: AppColors.forestGreen,
-        foregroundColor: Colors.white,
-        icon: const Icon(Icons.add_business_rounded),
-        label: const Text('Create Branch', style: TextStyle(fontWeight: FontWeight.bold)),
+        body: TabBarView(
+          children: [
+            // Tab 1: Branch Control Panel
+            RefreshIndicator(
+              onRefresh: () async {
+                ref.invalidate(adminBranchesProvider);
+                ref.invalidate(adminGlobalAnalyticsProvider);
+              },
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 92),
+                children: [
+                  globalAsync.when(
+                    data: (g) => Card(
+                      elevation: 1,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: BorderSide(
+                          color: context.primaryBrand.withValues(alpha: 0.28),
+                        ),
+                      ),
+                      color: AppColors.forestGreen.withValues(alpha: 0.08),
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.public_rounded,
+                                  color: context.primaryBrand,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Global Enterprise Overview',
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold,
+                                      color: context.primaryBrand,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 14),
+                            Wrap(
+                              spacing: 20,
+                              runSpacing: 12,
+                              children: [
+                                _buildKpiItem(
+                                    'Total Stores', '${g.totalStores}'),
+                                _buildKpiItem(
+                                    'Total SKUs', '${g.totalProducts}'),
+                                _buildKpiItem(
+                                    'Active Stock', '${g.totalActiveStock}'),
+                                _buildKpiItem(
+                                    'Saved Food', '${g.totalDivertedKg} kg'),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    loading: () => const LinearProgressIndicator(),
+                    error: (_, _) => const SizedBox.shrink(),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Retail Store Branches',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 10),
+                  branchesAsync.when(
+                    data: (branches) {
+                      if (branches.isEmpty) {
+                        return const Center(
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(vertical: 40),
+                            child: Text('No branches registered yet.'),
+                          ),
+                        );
+                      }
+                      return Column(
+                        children: branches
+                            .map(
+                              (b) => _BranchControlCard(
+                                branch: b,
+                                isSelected: b.id == activeStoreId,
+                                onManageStaff: () {
+                                  showDialog<void>(
+                                    context: context,
+                                    builder: (_) => ManageStaffDialog(branch: b),
+                                  );
+                                },
+                                onManageCatalog: () {
+                                  showDialog<void>(
+                                    context: context,
+                                    builder: (_) =>
+                                        ManageBranchCatalogDialog(branch: b),
+                                  );
+                                },
+                                onOpenCatalog: () {
+                                  ref
+                                      .read(activeStoreIdProvider.notifier)
+                                      .state = b.id;
+                                  context.go('/catalog');
+                                },
+                              ),
+                            )
+                            .toList(growable: false),
+                      );
+                    },
+                    loading: () => const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(32),
+                        child: CircularProgressIndicator(),
+                      ),
+                    ),
+                    error: (e, _) =>
+                        Center(child: Text('Error loading branches: $e')),
+                  ),
+                ],
+              ),
+            ),
+
+            // Tab 2: Global Master Catalog Curation
+            const MasterCatalogTab(),
+          ],
+        ),
+        floatingActionButton: FloatingActionButton.extended(
+          onPressed: _openCreateBranchDialog,
+          backgroundColor: AppColors.forestGreen,
+          foregroundColor: Colors.white,
+          icon: const Icon(Icons.add_business_rounded),
+          label: const Text(
+            'Create Branch',
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
+        ),
       ),
     );
   }
 
   Widget _buildKpiItem(String title, String value) {
-    return Column(
-      children: [
-        Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 2),
-        Text(title, style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
-      ],
+    return SizedBox(
+      width: 110,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            value,
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            title,
+            style: TextStyle(fontSize: 11, color: context.textSecondaryColor),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BranchControlCard extends StatelessWidget {
+  const _BranchControlCard({
+    required this.branch,
+    required this.isSelected,
+    required this.onManageStaff,
+    required this.onManageCatalog,
+    required this.onOpenCatalog,
+  });
+
+  final AdminBranchSummary branch;
+  final bool isSelected;
+  final VoidCallback onManageStaff;
+  final VoidCallback onManageCatalog;
+  final VoidCallback onOpenCatalog;
+
+  @override
+  Widget build(BuildContext context) {
+    final mgr = branch.manager;
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      elevation: isSelected ? 2 : 1,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: isSelected ? AppColors.forestGreen : context.cardBorderColor,
+          width: isSelected ? 1.8 : 1.0,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                CircleAvatar(
+                  backgroundColor: isSelected
+                      ? AppColors.forestGreen
+                      : context.primaryBrand.withValues(alpha: 0.14),
+                  child: Text(
+                    '#${branch.id}',
+                    style: TextStyle(
+                      color: isSelected ? Colors.white : context.textColor,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        branch.name,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        branch.location,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: context.textSecondaryColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (isSelected)
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: AppColors.forestGreen.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      'Active',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: context.primaryBrand,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const Divider(height: 20),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.person_outline_rounded,
+                  size: 18,
+                  color: context.textSecondaryColor,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    mgr != null
+                        ? 'Manager: ${mgr.fullName} (${mgr.email})'
+                        : 'Manager: None assigned',
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 12,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.badge_outlined,
+                      size: 17,
+                      color: context.textSecondaryColor,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      '${branch.staffCount} Staff',
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                  ],
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.inventory_2_outlined,
+                      size: 17,
+                      color: context.textSecondaryColor,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      '${branch.productCount} SKUs • ${branch.activeStock} Units',
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.start,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: onManageStaff,
+                  icon: const Icon(Icons.manage_accounts_outlined, size: 16),
+                  label: const Text('Manage Staff'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: context.primaryBrand,
+                    side: BorderSide(color: context.primaryBrand),
+                  ),
+                ),
+                ElevatedButton.icon(
+                  onPressed: onManageCatalog,
+                  icon: const Icon(Icons.tune_rounded, size: 16),
+                  label: const Text('Manage Catalog'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.forestGreen,
+                    foregroundColor: Colors.white,
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: onOpenCatalog,
+                  icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+                  label: const Text('View Catalog'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

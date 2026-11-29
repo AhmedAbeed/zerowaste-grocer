@@ -199,8 +199,14 @@ def run_tests():
             "systemAdmin": admin_token
         }
 
-        # First existing notification id for testing
-        test_nid = db.query(Notification.id).first()[0]
+        # First existing notification id for store 1 testing
+        test_nid = db.query(Notification.id).filter(Notification.store_id == 1).first()[0]
+        other_store_notif = db.query(Notification.id).filter(Notification.store_id == 2).first()
+        if other_store_notif:
+            cross_resp = client.post(f"/api/v1/notifications/{other_store_notif[0]}/read", headers=mgr_headers)
+            assert cross_resp.status_code == 403, (
+                f"Expected 403 when Store 1 manager marks Store 2 notification read, got {cross_resp.status_code}"
+            )
 
         l3_matrix = [
             ("GET", "/api/v1/notifications?store_id=1", None, {"storeManager": 200, "inventoryAuditor": 403, "systemAdmin": 200}),

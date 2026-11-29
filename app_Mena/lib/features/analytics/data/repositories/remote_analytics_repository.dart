@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import '../../../../core/network/api_exceptions.dart';
 import '../../domain/models/waste_metrics.dart';
 import '../../domain/repositories/analytics_repository.dart';
 import '../datasources/analytics_remote_datasource.dart';
@@ -11,16 +12,16 @@ class RemoteAnalyticsRepository implements AnalyticsRepository {
 
   @override
   Future<WasteMetrics> getMetrics(int storeId) {
-    return _remoteDataSource.getMetrics(storeId);
+    return guardApiCall(() => _remoteDataSource.getMetrics(storeId));
   }
 
   @override
   Future<List<SalesPoint>> getSalesSeries(int storeId) {
-    return _remoteDataSource.getSalesSeries(storeId);
+    return guardApiCall(() => _remoteDataSource.getSalesSeries(storeId));
   }
 
   @override
   Future<List<CategoryWaste>> getCategoryWaste(int storeId) {
-    return _remoteDataSource.getCategoryWaste(storeId);
+    return guardApiCall(() => _remoteDataSource.getCategoryWaste(storeId));
   }
 }

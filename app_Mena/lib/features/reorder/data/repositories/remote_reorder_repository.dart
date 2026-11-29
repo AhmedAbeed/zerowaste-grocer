@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import '../../../../core/network/api_exceptions.dart';
 import '../../../../core/offline/offline_queue_service.dart';
 import '../../domain/models/recommendation.dart';
 import '../../domain/repositories/reorder_repository.dart';
@@ -12,14 +13,22 @@ class RemoteReorderRepository implements ReorderRepository {
 
   @override
   Future<List<Recommendation>> getRecommendations(int storeId, [DateTime? targetDate]) {
-    return _remoteDataSource.getRecommendations(storeId, targetDate);
+    return guardApiCall(() => _remoteDataSource.getRecommendations(storeId, targetDate));
   }
 
   @override
   Future<bool> approve(ApprovalRequest request) async {
     try {
       return await _remoteDataSource.approve(request);
-    } on DioException {
+    } on BranchForbiddenException {
+      rethrow;
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 403) {
+        throw BranchForbiddenException.fromDioException(e);
+      }
+      if (isNonRetryableClientError(e)) {
+        rethrow;
+      }
       // Optimistic offline approval buffered in Hive
       await OfflineQueueService.enqueueApproval(request);
       return true;
@@ -27,5 +36,20 @@ class RemoteReorderRepository implements ReorderRepository {
       await OfflineQueueService.enqueueApproval(request);
       return true;
     }
+  }
+
+  @override
+  Future<void> dismiss(int storeId, int productId, [DateTime? targetDate]) {
+    return guardApiCall(() => _remoteDataSource.dismiss(storeId, productId, targetDate));
+  }
+
+  @override
+  Future<ApprovedOrder> submitCustomOrder(CustomOrderRequest request) {
+    return guardApiCall(() => _remoteDataSource.submitCustomOrder(request));
+  }
+
+  @override
+  Future<List<ApprovedOrder>> getApprovedOrders(int storeId) {
+    return guardApiCall(() => _remoteDataSource.getApprovedOrders(storeId));
   }
 }

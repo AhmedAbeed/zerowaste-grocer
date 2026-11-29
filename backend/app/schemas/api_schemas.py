@@ -3,7 +3,7 @@ app/schemas/api_schemas.py
 Pydantic v2 schemas for ZeroWaste Grocer REST API Contract.
 """
 from datetime import date
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Union
 from pydantic import BaseModel, Field
 
 # 1. Auth Schemas
@@ -18,6 +18,7 @@ class UserResponse(BaseModel):
     role_id: Optional[str] = None
     store_id: Optional[int] = None
     branch_id: Optional[int] = None
+    assigned_stores: List[int] = Field(default_factory=list)
 
 class LoginResponse(BaseModel):
     token: str
@@ -117,6 +118,40 @@ class ApprovalResponse(BaseModel):
     approved_items_count: int
     total_units: int
 
+class DismissRecommendationRequest(BaseModel):
+    store_id: int
+    product_id: int
+    target_date: Optional[str] = None
+
+class DismissRecommendationResponse(BaseModel):
+    status: str = "dismissed"
+    store_id: int
+    product_id: int
+    target_date: str
+
+class CustomOrderRequest(BaseModel):
+    store_id: int
+    product_id: int
+    quantity: int = Field(..., gt=0, description="Order quantity must be greater than 0")
+    notes: Optional[str] = None
+
+class ApprovedOrderItemResponse(BaseModel):
+    order_id: int
+    product_id: int
+    product_name: str
+    category: str
+    quantity: int
+    order_date: str
+    delivery_date: str
+    status: str
+    reason: str
+    is_manual: bool = False
+
+class ApprovedOrdersResponse(BaseModel):
+    store_id: int
+    total_items: int
+    items: List[ApprovedOrderItemResponse]
+
 # 5. Alerts & Markdowns Schemas
 class AlertResponse(BaseModel):
     id: str
@@ -212,12 +247,19 @@ class IncomingBatchResponse(BaseModel):
     current_stock: int
     message: str
 
-# 9. Phase 3: Admin Branch & Global Analytics
+# 9. Phase 3 & Group 4: Admin Branch Control Hub, Staff & Master Catalog
 class BranchManagerInfo(BaseModel):
     id: Optional[int] = None
     username: Optional[str] = None
     full_name: Optional[str] = None
     email: Optional[str] = None
+
+class GeneratedCredentialResponse(BaseModel):
+    role: str
+    username: str
+    email: str
+    default_password: str
+    full_name: str
 
 class BranchDetailResponse(BaseModel):
     id: int
@@ -226,8 +268,10 @@ class BranchDetailResponse(BaseModel):
     lat: float = 0.0
     lon: float = 0.0
     manager: Optional[BranchManagerInfo] = None
+    staff_count: int = 0
     product_count: int = 0
     active_stock: int = 0
+    generated_accounts: List[GeneratedCredentialResponse] = Field(default_factory=list)
 
 class BranchCreateRequest(BaseModel):
     name: str
@@ -235,6 +279,62 @@ class BranchCreateRequest(BaseModel):
     lat: float = 0.0
     lon: float = 0.0
     manager_id: Optional[int] = None
+    seed_default_catalog: bool = True
+
+class StaffUserResponse(BaseModel):
+    id: int
+    username: str
+    email: str
+    full_name: str
+    role: str
+    store_id: Optional[int] = None
+    store_name: Optional[str] = None
+    is_active: bool = True
+
+class UpdateUserAssignmentRequest(BaseModel):
+    role: Optional[str] = None
+    store_id: Optional[int] = None
+
+class MasterProductResponse(BaseModel):
+    id: int
+    sku: str
+    name: str
+    category: str
+    unit_cost: float
+    unit_price: float
+    shelf_life_days: int
+    safety_stock: int
+    is_perishable: bool = True
+
+class CreateMasterProductRequest(BaseModel):
+    sku: str
+    name: str
+    category: str
+    unit_cost: float = Field(gt=0)
+    unit_price: float = Field(gt=0)
+    shelf_life_days: int = Field(ge=1)
+    safety_stock: int = Field(ge=1)
+
+class BranchCatalogItemResponse(BaseModel):
+    product_id: int
+    sku: str
+    name: str
+    category: str
+    unit_cost: float
+    unit_price: float
+    shelf_life_days: int
+    safety_stock: int
+    current_stock: int
+    is_active: bool = True
+
+class AssignBranchProductRequest(BaseModel):
+    master_product_id: int
+
+class BranchCatalogOverviewResponse(BaseModel):
+    store_id: int
+    store_name: str
+    assigned_items: List[BranchCatalogItemResponse]
+    available_master_items: List[MasterProductResponse]
 
 class StoreGlobalSummary(BaseModel):
     store_id: int
@@ -253,22 +353,58 @@ class GlobalAnalyticsResponse(BaseModel):
     total_diverted_kg: float
     stores: List[StoreGlobalSummary]
 
-# 10. Phase 3: Broadcast System
-class BroadcastCreateRequest(BaseModel):
-    title: str
-    message: str
-    target_store_id: Optional[int] = None
-    priority: str = "normal"
+# 10. Group 3: Two-Way Internal Messaging System
+class ChatContactResponse(BaseModel):
+    user_id: str
+    name: str
+    role: str
+    store_id: Optional[int] = None
+    store_name: Optional[str] = None
+    email: str
 
-class BroadcastResponse(BaseModel):
+class ChatParticipantSummary(BaseModel):
+    user_id: str
+    name: str
+    role: str
+    store_id: Optional[int] = None
+
+class ChatMessageResponse(BaseModel):
     id: int
-    title: str
-    message: str
-    target_store_id: Optional[int] = None
-    target_store_name: Optional[str] = None
+    thread_id: int
+    sender_id: str
+    sender_name: str
+    sender_role: str
+    body: str
+    is_circular: bool = False
     created_at: str
-    created_by: Optional[str] = None
-    priority: str = "normal"
+    is_mine: bool = False
+
+class ChatThreadResponse(BaseModel):
+    id: int
+    thread_type: str  # "GROUP" or "DIRECT"
+    group_key: Optional[str] = None
+    title: str
+    subtitle: str
+    store_id: Optional[int] = None
+    store_name: Optional[str] = None
+    unread_count: int = 0
+    last_message: Optional[str] = None
+    last_message_sender: Optional[str] = None
+    last_message_at: Optional[str] = None
+    last_message_is_circular: bool = False
+    participants: List[ChatParticipantSummary] = []
+
+class CreateDirectThreadRequest(BaseModel):
+    recipient_user_id: Union[int, str]
+
+class SendMessageRequest(BaseModel):
+    body: str
+    is_circular: bool = False
+
+class MarkThreadReadResponse(BaseModel):
+    status: str = "ok"
+    thread_id: int
+    unread_count: int = 0
 
 # 11. Phase 3: AI Ultra Endpoints
 class UltraForecastRequest(BaseModel):

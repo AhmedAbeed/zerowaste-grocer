@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/config/app_config.dart';
+import '../../../core/mock/repositories/mock_analytics_repository.dart';
 import '../../../core/network/dio_client.dart';
 import '../../auth/presentation/auth_providers.dart';
 import '../data/repositories/remote_analytics_repository.dart';
@@ -8,6 +10,10 @@ import '../domain/repositories/analytics_repository.dart';
 
 /// Repository provider for Analytics
 final analyticsRepositoryProvider = Provider<AnalyticsRepository>((ref) {
+  final config = ref.watch(appConfigProvider);
+  if (config.useMockData) {
+    return MockAnalyticsRepository();
+  }
   final dio = ref.watch(dioProvider);
   return RemoteAnalyticsRepository(dio: dio);
 });

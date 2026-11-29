@@ -5,7 +5,7 @@ Authentication endpoints for ZeroWaste Grocer staff.
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from app.db.session import get_db
-from app.models.models import User
+from app.models.models import Store, User
 from app.schemas.api_schemas import LoginRequest, LoginResponse, UserResponse
 from app.core.security import create_access_token, verify_password, normalize_role
 
@@ -47,6 +47,13 @@ def login(request: LoginRequest, db: Session = Depends(get_db)):
             detail="Invalid credentials"
         )
 
+    if canonical_role == "admin":
+        assigned_stores = [s_id for (s_id,) in db.query(Store.id).order_by(Store.id.asc()).all()]
+    elif store_id is not None:
+        assigned_stores = [store_id]
+    else:
+        assigned_stores = []
+
     token_payload = {
         "sub": user_id,
         "id": user_id,
@@ -55,6 +62,7 @@ def login(request: LoginRequest, db: Session = Depends(get_db)):
         "role_id": canonical_role,
         "store_id": store_id,
         "branch_id": store_id,
+        "assigned_stores": assigned_stores,
         "email": email_clean
     }
     token = create_access_token(data=token_payload)
@@ -67,6 +75,7 @@ def login(request: LoginRequest, db: Session = Depends(get_db)):
             role=canonical_role,
             role_id=canonical_role,
             store_id=store_id,
-            branch_id=store_id
+            branch_id=store_id,
+            assigned_stores=assigned_stores
         )
     )

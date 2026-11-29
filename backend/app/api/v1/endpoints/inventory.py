@@ -43,7 +43,7 @@ def get_store_inventory(
 
     products = (
         db.query(Product)
-        .filter(Product.store_id == target_store_id)
+        .filter(Product.store_id == target_store_id, Product.is_active.is_(True))
         .order_by(Product.id.asc())
         .all()
     )
@@ -254,17 +254,14 @@ def register_incoming_batch(
             detail="Batch ID cannot be empty."
         )
 
-    # 1. Product must belong to the clerk's branch
-    product = (
-        db.query(Product)
-        .filter(Product.id == request.product_id, Product.store_id == target_store_id)
-        .first()
-    )
+    # 1. Product must exist and belong to the clerk's authorized branch
+    product = db.query(Product).filter(Product.id == request.product_id).first()
     if not product:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Product with ID {request.product_id} not found in branch {target_store_id}."
+            detail=f"Product with ID {request.product_id} not found."
         )
+    verify_branch_access(current_user, product.store_id)
 
     # 2. Batch ID must be globally unique across all branches (reject duplicates with 409)
     duplicate_batch = (

@@ -2,16 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../features/admin/presentation/screens/branches_screen.dart';
+import '../../features/admin/presentation/admin_providers.dart';
 import '../../features/alerts/presentation/alerts_providers.dart';
 import '../../features/analytics/presentation/analytics_providers.dart';
 import '../../features/auth/domain/models/app_user.dart';
 import '../../features/auth/presentation/auth_providers.dart';
-import '../../features/broadcasts/presentation/screens/broadcasts_screen.dart';
 import '../../features/catalog/presentation/catalog_providers.dart';
 import '../../features/dashboard/presentation/dashboard_providers.dart';
+import '../../features/messaging/presentation/messaging_providers.dart';
 import '../../features/notifications/presentation/notifications_providers.dart';
 import '../../features/reorder/presentation/reorder_providers.dart';
+import '../config/app_config.dart';
 import '../network/dio_client.dart';
 import '../offline/offline_queue_service.dart';
 import '../theme/app_colors.dart';
@@ -34,6 +35,7 @@ class _ScaffoldWithNavBarState extends ConsumerState<ScaffoldWithNavBar> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (ref.read(appConfigProvider).useMockData) return;
       try {
         final dio = ref.read(dioProvider);
         final synced = await OfflineQueueService.syncOfflineQueue(dio);
@@ -97,14 +99,107 @@ class _ScaffoldWithNavBarState extends ConsumerState<ScaffoldWithNavBar> {
     }
   }
 
+  Widget _buildStaticBranchTitle(String label) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Icon(
+          Icons.storefront_rounded,
+          color: Colors.white,
+          size: 20,
+        ),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            label,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+            ),
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBranchHeader(BuildContext context, List<Store> stores, int activeStoreId) {
+    if (stores.isEmpty) {
+      return _buildStaticBranchTitle('No Branch Assigned');
+    }
+
+    final isValidActive = stores.any((s) => s.id == activeStoreId);
+    final validId = isValidActive ? activeStoreId : stores.first.id;
+    if (!isValidActive) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && ref.read(activeStoreIdProvider) != validId) {
+          ref.read(activeStoreIdProvider.notifier).state = validId;
+        }
+      });
+    }
+
+    // Single assigned branch: hide dropdown toggle entirely and render static header text
+    if (stores.length == 1) {
+      return _buildStaticBranchTitle(stores.first.name);
+    }
+
+    // Multiple authorized branches: restrict dropdown strictly to authorized stores
+    return DropdownButtonHideUnderline(
+      child: DropdownButton<int>(
+        value: validId,
+        dropdownColor: context.isDarkMode ? AppColors.darkSurface : AppColors.forestGreen,
+        icon: const Icon(Icons.arrow_drop_down, color: Colors.white),
+        isExpanded: true,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 16,
+          fontWeight: FontWeight.w600,
+        ),
+        items: stores.map((store) {
+          return DropdownMenuItem<int>(
+            value: store.id,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.storefront_rounded,
+                  color: Colors.white,
+                  size: 20,
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    store.name,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }).toList(),
+        onChanged: (newStoreId) {
+          if (newStoreId != null && stores.any((s) => s.id == newStoreId)) {
+            ref.read(activeStoreIdProvider.notifier).state = newStoreId;
+          }
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
-    final storesAsync = ref.watch(storesProvider);
+    final storesAsync = ref.watch(authorizedStoresProvider);
     final activeStoreId = ref.watch(activeStoreIdProvider);
     final isManager = user?.role == UserRole.storeManager;
     final notifications = isManager ? ref.watch(notificationsStateProvider) : null;
     final unreadCount = notifications?.unreadCount ?? 0;
+    final unreadMessages = ref.watch(totalUnreadMessagesProvider);
 
     return Scaffold(
       backgroundColor: context.isDarkMode ? AppColors.darkBackground : AppColors.background,
@@ -112,56 +207,7 @@ class _ScaffoldWithNavBarState extends ConsumerState<ScaffoldWithNavBar> {
         backgroundColor: context.isDarkMode ? AppColors.darkSurface : AppColors.forestGreen,
         elevation: 0,
         title: storesAsync.when(
-          data: (stores) {
-            final validId = stores.any((s) => s.id == activeStoreId)
-                ? activeStoreId
-                : stores.firstOrNull?.id;
-
-            return DropdownButtonHideUnderline(
-              child: DropdownButton<int>(
-                value: validId,
-                dropdownColor: context.isDarkMode ? AppColors.darkSurface : AppColors.forestGreen,
-                icon: const Icon(Icons.arrow_drop_down, color: Colors.white),
-                isExpanded: true,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
-                items: stores.map((store) {
-                  return DropdownMenuItem<int>(
-                    value: store.id,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.storefront_rounded,
-                          color: Colors.white,
-                          size: 20,
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            store.name,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w600,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                }).toList(),
-                onChanged: (newStoreId) {
-                  if (newStoreId != null) {
-                    ref.read(activeStoreIdProvider.notifier).state = newStoreId;
-                  }
-                },
-              ),
-            );
-          },
+          data: (stores) => _buildBranchHeader(context, stores, activeStoreId),
           loading: () => const Row(
             children: [
               SizedBox(
@@ -210,11 +256,15 @@ class _ScaffoldWithNavBarState extends ConsumerState<ScaffoldWithNavBar> {
                 ),
               ),
             ),
-          if (user?.role == UserRole.storeManager || user?.role == UserRole.systemAdmin)
+          if (user != null)
             IconButton(
-              icon: const Icon(Icons.campaign_outlined, color: Colors.white),
-              tooltip: 'Broadcasts',
-              onPressed: () => context.push('/broadcasts'),
+              icon: Badge(
+                isLabelVisible: unreadMessages > 0,
+                label: Text(unreadMessages > 99 ? '99+' : '$unreadMessages'),
+                child: const Icon(Icons.forum_outlined, color: Colors.white),
+              ),
+              tooltip: 'Messages',
+              onPressed: () => context.push('/messages'),
             ),
           const ThemeToggleButton(),
           IconButton(
@@ -222,9 +272,13 @@ class _ScaffoldWithNavBarState extends ConsumerState<ScaffoldWithNavBar> {
             tooltip: 'Log Out',
             onPressed: () async {
               await OfflineQueueService.clearAllBoxes();
+              await ref.read(authRepositoryProvider).logout();
               ref.read(currentUserProvider.notifier).state = null;
               ref.read(activeStoreIdProvider.notifier).state = 1;
+              ref.invalidate(storesProvider);
+              ref.invalidate(notificationsStateProvider);
               ref.invalidate(recommendationsProvider);
+              ref.invalidate(approvedOrdersProvider);
               ref.invalidate(recommendationOverrideReasonsProvider);
               ref.invalidate(alertsProvider);
               ref.invalidate(productsProvider);
@@ -232,9 +286,10 @@ class _ScaffoldWithNavBarState extends ConsumerState<ScaffoldWithNavBar> {
               ref.invalidate(analyticsSalesSeriesProvider);
               ref.invalidate(analyticsCategoryWasteProvider);
               ref.invalidate(dashboardMetricsProvider);
-              ref.invalidate(broadcastsProvider);
+              ref.invalidate(chatThreadsProvider);
               ref.invalidate(adminBranchesProvider);
               ref.invalidate(adminGlobalAnalyticsProvider);
+              ref.invalidate(masterCatalogProvider);
               if (context.mounted) {
                 context.go('/login');
               }

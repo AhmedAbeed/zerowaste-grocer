@@ -123,6 +123,30 @@ def get_user_branch_id(current_user: Dict[str, Any]) -> Optional[int]:
             pass
     return None
 
+def get_user_assigned_stores(current_user: Dict[str, Any]) -> list[int]:
+    """
+    Extracts authorized store IDs from JWT claims.
+    Returns empty list for Enterprise Admin (global access) or unassigned users.
+    """
+    raw_role = current_user.get("role_id") or current_user.get("role", "")
+    if normalize_role(str(raw_role)) == "admin":
+        return []
+
+    raw_assigned = current_user.get("assigned_stores")
+    if isinstance(raw_assigned, list):
+        parsed: list[int] = []
+        for item in raw_assigned:
+            try:
+                parsed.append(int(item))
+            except (ValueError, TypeError):
+                continue
+        if parsed:
+            return parsed
+
+    branch_id = get_user_branch_id(current_user)
+    return [branch_id] if branch_id is not None else []
+
+
 def verify_branch_access(
     current_user: Dict[str, Any],
     requested_store_id: Optional[int] = None,
@@ -130,9 +154,9 @@ def verify_branch_access(
 ) -> int:
     """
     Enforces strict branch isolation:
-    - For clerk, auditor, and manager: branch_id MUST come from the JWT.
-      If a requested_store_id is passed and differs from their JWT branch_id, raises HTTP 403.
-      Returns the user's JWT branch_id.
+    - For clerk, auditor, and manager: store access MUST match their JWT assignment.
+      If a requested_store_id is passed and is not in their authorized stores, raises HTTP 403.
+      Returns the authorized store ID (requested_store_id or primary branch_id).
     - For admin (branch_id = None): global access is allowed. Returns requested_store_id.
       If require_for_admin is True and requested_store_id is None, raises HTTP 400.
       Otherwise falls back to 1.
@@ -150,17 +174,17 @@ def verify_branch_access(
             return 1
         return requested_store_id
 
-    branch_id = get_user_branch_id(current_user)
-    if branch_id is None:
+    assigned_stores = get_user_assigned_stores(current_user)
+    if not assigned_stores:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="User has no branch assignment."
         )
 
-    if requested_store_id is not None and requested_store_id != branch_id:
+    if requested_store_id is not None and requested_store_id not in assigned_stores:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail=f"Access denied: User is assigned to branch {branch_id}, cannot access branch {requested_store_id}."
+            detail=f"Access denied: User is assigned to branch {assigned_stores}, cannot access branch {requested_store_id}."
         )
 
-    return branch_id
+    return requested_store_id if requested_store_id is not None else assigned_stores[0]

@@ -79,6 +79,8 @@ def mark_notification_read(
             detail=f"Notification with ID {notification_id} not found"
         )
 
+    verify_branch_access(current_user, notif.store_id)
+
     notif.is_read = True
     db.commit()
     return NotificationReadResponse(id=notif.id, is_read=notif.is_read)

@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/config/app_config.dart';
+import '../../../core/mock/repositories/mock_notifications_repository.dart';
 import '../../../core/network/dio_client.dart';
 import '../../../core/notifications/local_notification_service.dart';
 import '../../alerts/presentation/alerts_providers.dart';
@@ -15,6 +17,10 @@ import '../domain/repositories/notifications_repository.dart';
 
 /// Repository provider for Notifications
 final notificationsRepositoryProvider = Provider<NotificationsRepository>((ref) {
+  final config = ref.watch(appConfigProvider);
+  if (config.useMockData) {
+    return MockNotificationsRepository();
+  }
   final dio = ref.watch(dioProvider);
   return RemoteNotificationsRepository(NotificationsRemoteDataSource(dio));
 });

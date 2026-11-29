@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.models.models import Store
 from app.schemas.api_schemas import StoreResponse, StoreCreateRequest
-from app.core.security import get_current_user, require_roles
+from app.core.security import get_current_user, get_user_assigned_stores, normalize_role, require_roles
 
 router = APIRouter(prefix="/stores", tags=["stores"])
 
@@ -16,13 +16,25 @@ router = APIRouter(prefix="/stores", tags=["stores"])
     "",
     response_model=List[StoreResponse],
     status_code=status.HTTP_200_OK,
-    summary="List all active stores"
+    summary="List stores authorized for the current user"
 )
 def get_stores(
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user)
 ):
-    stores = db.query(Store).order_by(Store.id.asc()).all()
+    raw_role = current_user.get("role_id") or current_user.get("role", "")
+    if normalize_role(str(raw_role)) == "admin":
+        stores = db.query(Store).order_by(Store.id.asc()).all()
+    else:
+        assigned = get_user_assigned_stores(current_user)
+        if not assigned:
+            return []
+        stores = (
+            db.query(Store)
+            .filter(Store.id.in_(assigned))
+            .order_by(Store.id.asc())
+            .all()
+        )
     return [
         StoreResponse(id=s.id, name=s.name, location=s.location)
         for s in stores

@@ -7,6 +7,7 @@ class UserModel {
     required this.role,
     required this.token,
     this.storeId,
+    this.assignedStores = const [],
   });
 
   factory UserModel.fromJson(Map<String, dynamic> json) {
@@ -18,8 +19,29 @@ class UserModel {
     final token = json['token'] as String? ?? userJson['token'] as String? ?? '';
     final id = userJson['id']?.toString() ?? '';
     final name = userJson['name'] as String? ?? '';
-    final roleStr = userJson['role'] as String? ?? 'storeManager';
-    final storeId = (userJson['store_id'] as num?)?.toInt() ?? (json['store_id'] as num?)?.toInt();
+    final roleStr = userJson['role'] as String? ?? userJson['role_id'] as String? ?? 'storeManager';
+    final rawStoreId = (userJson['store_id'] as num?)?.toInt() ??
+        (userJson['branch_id'] as num?)?.toInt() ??
+        (json['store_id'] as num?)?.toInt() ??
+        (json['branch_id'] as num?)?.toInt();
+
+    final rawAssigned = userJson['assigned_stores'] ??
+        userJson['assignedStores'] ??
+        json['assigned_stores'] ??
+        json['assignedStores'];
+    final List<int> assignedStores;
+    if (rawAssigned is List) {
+      assignedStores = rawAssigned
+          .map((e) => (e as num?)?.toInt())
+          .whereType<int>()
+          .toList(growable: false);
+    } else if (rawStoreId != null) {
+      assignedStores = [rawStoreId];
+    } else {
+      assignedStores = const [];
+    }
+
+    final storeId = rawStoreId ?? (assignedStores.isNotEmpty ? assignedStores.first : null);
 
     UserRole role;
     switch (roleStr.toLowerCase()) {
@@ -32,6 +54,7 @@ class UserModel {
         role = UserRole.inventoryAuditor;
         break;
       case 'systemadmin':
+      case 'enterpriseadmin':
       case 'admin':
         role = UserRole.systemAdmin;
         break;
@@ -48,6 +71,7 @@ class UserModel {
       role: role,
       token: token,
       storeId: storeId,
+      assignedStores: assignedStores,
     );
   }
 
@@ -56,7 +80,7 @@ class UserModel {
   final UserRole role;
   final String token;
   final int? storeId;
-
+  final List<int> assignedStores;
 
   AppUser toDomain() {
     return AppUser(
@@ -65,6 +89,7 @@ class UserModel {
       role: role,
       token: token,
       storeId: storeId,
+      assignedStores: assignedStores,
     );
   }
 }

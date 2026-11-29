@@ -73,11 +73,19 @@ def run_api_tests():
     print(f"      Status: {r.status_code}")
     assert r.status_code == 200, f"Get stores failed: {r.text}"
     stores = r.json()
-    print(f"      Stores count: {len(stores)}")
-    assert len(stores) == 3, f"Expected exactly 3 stores, got {len(stores)}"
-    for s in stores:
+    print(f"      Manager authorized stores count: {len(stores)}")
+    assert len(stores) == 1 and stores[0]["id"] == 1, f"Expected manager to see only store 1, got {stores}"
+
+    admin_login = client.post("/api/v1/auth/login", json={"email": "admin@zerowaste.com", "password": "admin123"})
+    assert admin_login.status_code == 200, f"Admin login failed: {admin_login.text}"
+    admin_headers = {"Authorization": f"Bearer {admin_login.json()['token']}"}
+    r_admin_stores = client.get("/api/v1/stores", headers=admin_headers)
+    assert r_admin_stores.status_code == 200
+    admin_stores = r_admin_stores.json()
+    assert len(admin_stores) == 3, f"Expected admin to see 3 stores, got {len(admin_stores)}"
+    for s in admin_stores:
         print(f"        - Store {s['id']}: {s['name']} ({s['location']})")
-    print("      [PASSED] Stores endpoint verified.")
+    print("      [PASSED] Stores endpoint verified (branch-scoped for manager, global for admin).")
 
     # 3. GET /api/v1/stores/1/inventory
     print("\n[Endpoint 3/12] Testing GET /api/v1/stores/1/inventory...")

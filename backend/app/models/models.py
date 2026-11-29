@@ -61,6 +61,7 @@ class Product(Base):
     shelf_life_days = Column(Integer, nullable=False)
     safety_stock = Column(Integer, default=5, nullable=False)
     is_perishable = Column(Boolean, default=True, nullable=False)
+    is_active = Column(Boolean, default=True, nullable=False)
 
     __table_args__ = (
         UniqueConstraint("store_id", "sku", name="uq_store_product_sku"),
@@ -355,4 +356,97 @@ class ModelFeedback(Base):
 
     def __repr__(self):
         return f"<ModelFeedback(id={self.id}, store_id={self.store_id}, product_id={self.product_id})>"
+
+
+class DismissedRecommendation(Base):
+    __tablename__ = "dismissed_recommendations"
+
+    id = Column(Integer, primary_key=True, autoincrement=True, index=True)
+    store_id = Column(Integer, ForeignKey("stores.id", ondelete="CASCADE"), nullable=False, index=True)
+    product_id = Column(Integer, ForeignKey("products.id", ondelete="CASCADE"), nullable=False, index=True)
+    target_date = Column(Date, nullable=False, index=True)
+    dismissed_by = Column(String(100), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("store_id", "product_id", "target_date", name="uq_dismissed_rec_daily"),
+    )
+
+    store = relationship("Store")
+    product = relationship("Product")
+
+    def __repr__(self):
+        return f"<DismissedRecommendation(store_id={self.store_id}, product_id={self.product_id}, date={self.target_date})>"
+
+
+class ChatThread(Base):
+    __tablename__ = "chat_threads"
+
+    id = Column(Integer, primary_key=True, autoincrement=True, index=True)
+    thread_type = Column(String(20), nullable=False, index=True)  # GROUP or DIRECT
+    group_key = Column(String(64), unique=True, nullable=True, index=True)  # e.g., "managers_group"
+    title = Column(String(150), nullable=False)
+    store_id = Column(Integer, ForeignKey("stores.id", ondelete="SET NULL"), nullable=True, index=True)
+    created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False, index=True)
+
+    store = relationship("Store")
+    participants = relationship("ChatParticipant", back_populates="thread", cascade="all, delete-orphan")
+    messages = relationship("ChatMessage", back_populates="thread", cascade="all, delete-orphan")
+
+    def __repr__(self):
+        return f"<ChatThread(id={self.id}, type='{self.thread_type}', title='{self.title}')>"
+
+
+class ChatParticipant(Base):
+    __tablename__ = "chat_participants"
+
+    id = Column(Integer, primary_key=True, autoincrement=True, index=True)
+    thread_id = Column(Integer, ForeignKey("chat_threads.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    last_read_at = Column(DateTime, nullable=True)
+    joined_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("thread_id", "user_id", name="uq_chat_participant"),
+    )
+
+    thread = relationship("ChatThread", back_populates="participants")
+    user = relationship("User")
+
+
+class MasterProduct(Base):
+    __tablename__ = "master_products"
+
+    id = Column(Integer, primary_key=True, autoincrement=True, index=True)
+    sku = Column(String(50), unique=True, index=True, nullable=False)
+    name = Column(String(100), nullable=False)
+    category_id = Column(Integer, ForeignKey("categories.id"), nullable=False)
+    unit_cost = Column(Float, nullable=False)
+    unit_price = Column(Float, nullable=False)
+    shelf_life_days = Column(Integer, nullable=False)
+    safety_stock = Column(Integer, default=5, nullable=False)
+    is_perishable = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    category = relationship("Category")
+
+    def __repr__(self):
+        return f"<MasterProduct(id={self.id}, sku='{self.sku}', name='{self.name}')>"
+
+
+class ChatMessage(Base):
+    __tablename__ = "chat_messages"
+
+    id = Column(Integer, primary_key=True, autoincrement=True, index=True)
+    thread_id = Column(Integer, ForeignKey("chat_threads.id", ondelete="CASCADE"), nullable=False, index=True)
+    sender_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    body = Column(Text, nullable=False)
+    is_circular = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+    thread = relationship("ChatThread", back_populates="messages")
+    sender = relationship("User")
+
 

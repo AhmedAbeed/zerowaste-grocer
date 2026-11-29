@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/app_config.dart';
 import '../../features/auth/presentation/auth_providers.dart';
+import 'api_exceptions.dart';
 
 /// Provider exposing configured Dio client for backend communication
 final dioProvider = Provider<Dio>((ref) {
@@ -48,6 +49,10 @@ final dioProvider = Provider<Dio>((ref) {
           if (!isLoginRequest) {
             ref.read(currentUserProvider.notifier).state = null;
           }
+        } else if (error.response?.statusCode == 403) {
+          final forbiddenError = BranchForbiddenException.fromDioException(error);
+          notifyForbiddenAccess(forbiddenError.message);
+          return handler.next(forbiddenError);
         }
         return handler.next(error);
       },

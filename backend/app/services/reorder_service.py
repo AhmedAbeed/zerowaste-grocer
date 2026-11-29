@@ -320,7 +320,7 @@ def generate_store_recommendations(
     products = (
         db.query(Product)
         .options(joinedload(Product.batches), joinedload(Product.category))
-        .filter(Product.store_id == store_id)
+        .filter(Product.store_id == store_id, Product.is_active.is_(True))
         .order_by(Product.id.asc())
         .all()
     )
