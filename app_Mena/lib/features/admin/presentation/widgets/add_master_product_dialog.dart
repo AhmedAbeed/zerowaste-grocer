@@ -4,11 +4,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../catalog/domain/models/product.dart';
+import '../../../catalog/presentation/catalog_providers.dart';
+import '../../domain/models/admin_models.dart';
 import '../admin_providers.dart';
 
-/// Modal allowing Enterprise Admin to add a new SKU into the Global Master Catalog.
+/// Modal allowing Enterprise Admin to add or edit a SKU in the Global Master Catalog.
 class AddMasterProductDialog extends ConsumerStatefulWidget {
-  const AddMasterProductDialog({super.key});
+  const AddMasterProductDialog({super.key, this.existingItem});
+
+  final MasterProductItem? existingItem;
 
   @override
   ConsumerState<AddMasterProductDialog> createState() =>
@@ -28,6 +32,23 @@ class _AddMasterProductDialogState
   ProductCategory _category = ProductCategory.produce;
   bool _isSaving = false;
   String? _error;
+
+  bool get _isEditing => widget.existingItem != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final item = widget.existingItem;
+    if (item != null) {
+      _nameController.text = item.name;
+      _skuController.text = item.sku;
+      _costController.text = item.unitCost.toStringAsFixed(2);
+      _priceController.text = item.unitPrice.toStringAsFixed(2);
+      _shelfLifeController.text = item.shelfLifeDays.toString();
+      _safetyController.text = item.safetyStock.toString();
+      _category = item.category;
+    }
+  }
 
   @override
   void dispose() {
@@ -49,23 +70,42 @@ class _AddMasterProductDialogState
 
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final created =
-          await ref.read(adminRepositoryProvider).createMasterProduct(
-                sku: _skuController.text.trim().toUpperCase(),
-                name: _nameController.text.trim(),
-                category: _category,
-                unitCost: double.parse(_costController.text.trim()),
-                unitPrice: double.parse(_priceController.text.trim()),
-                shelfLifeDays: int.parse(_shelfLifeController.text.trim()),
-                safetyStock: int.parse(_safetyController.text.trim()),
-              );
+      final repo = ref.read(adminRepositoryProvider);
+      final MasterProductItem saved;
+      if (_isEditing) {
+        saved = await repo.updateMasterProduct(
+          widget.existingItem!.id,
+          sku: _skuController.text.trim().toUpperCase(),
+          name: _nameController.text.trim(),
+          category: _category,
+          unitCost: double.parse(_costController.text.trim()),
+          unitPrice: double.parse(_priceController.text.trim()),
+          shelfLifeDays: int.parse(_shelfLifeController.text.trim()),
+          safetyStock: int.parse(_safetyController.text.trim()),
+        );
+      } else {
+        saved = await repo.createMasterProduct(
+          sku: _skuController.text.trim().toUpperCase(),
+          name: _nameController.text.trim(),
+          category: _category,
+          unitCost: double.parse(_costController.text.trim()),
+          unitPrice: double.parse(_priceController.text.trim()),
+          shelfLifeDays: int.parse(_shelfLifeController.text.trim()),
+          safetyStock: int.parse(_safetyController.text.trim()),
+        );
+      }
 
       ref.invalidate(masterCatalogProvider);
+      ref.invalidate(productsProvider);
       if (!mounted) return;
-      Navigator.of(context).pop(created);
+      Navigator.of(context).pop(saved);
       messenger.showSnackBar(
         SnackBar(
-          content: Text('Added "${created.name}" (${created.sku}) to Master Catalog'),
+          content: Text(
+            _isEditing
+                ? 'Updated "${saved.name}" (${saved.sku}) in Master Catalog'
+                : 'Added "${saved.name}" (${saved.sku}) to Master Catalog',
+          ),
           backgroundColor: AppColors.safe,
           behavior: SnackBarBehavior.floating,
         ),
@@ -85,12 +125,15 @@ class _AddMasterProductDialogState
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       title: Row(
         children: [
-          Icon(Icons.add_box_rounded, color: context.primaryBrand),
+          Icon(
+            _isEditing ? Icons.edit_note_rounded : Icons.add_box_rounded,
+            color: context.primaryBrand,
+          ),
           const SizedBox(width: 8),
-          const Expanded(
+          Expanded(
             child: Text(
-              'Add Global Master SKU',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              _isEditing ? 'Edit Master Product' : 'Add Global Master SKU',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
           ),
         ],
@@ -276,7 +319,7 @@ class _AddMasterProductDialogState
                     color: Colors.white,
                   ),
                 )
-              : const Text('Add Product'),
+              : Text(_isEditing ? 'Save Changes' : 'Add Product'),
         ),
       ],
     );

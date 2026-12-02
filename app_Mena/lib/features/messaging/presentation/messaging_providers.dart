@@ -24,7 +24,7 @@ final messagingRepositoryProvider = Provider<MessagingRepository>((ref) {
   return RemoteMessagingRepository(dio: dio);
 });
 
-/// Active Inbox threads visible to the signed-in user.
+/// Active multi-tier branch group threads visible to the signed-in user.
 final chatThreadsProvider =
     AsyncNotifierProvider<ChatThreadsNotifier, List<ChatThread>>(
   ChatThreadsNotifier.new,
@@ -52,27 +52,16 @@ class ChatThreadsNotifier extends AsyncNotifier<List<ChatThread>> {
     state = AsyncValue.data(latest);
   }
 
-  Future<ChatThread> startDirectChat(String recipientUserId) async {
+  Future<List<ChatMessage>> postCircular(
+    String body, {
+    int? storeId,
+  }) async {
     final repo = ref.read(messagingRepositoryProvider);
-    final thread = await repo.getOrCreateDirectThread(recipientUserId);
+    final sent = await repo.postCircular(body: body, storeId: storeId);
     await refresh();
-    return thread;
-  }
-
-  Future<ChatMessage> postManagersCircular(String body) async {
-    final repo = ref.read(messagingRepositoryProvider);
-    final threads = state.valueOrNull ?? await future;
-    final groupThread = threads.firstWhere(
-      (t) => t.isManagersGroup,
-      orElse: () => throw StateError('Managers Group channel is unavailable.'),
-    );
-    final sent = await repo.sendMessage(
-      groupThread.id,
-      body: body,
-      isCircular: true,
-    );
-    await refresh();
-    ref.invalidate(chatMessagesProvider(groupThread.id));
+    for (final msg in sent) {
+      ref.invalidate(chatMessagesProvider(msg.threadId));
+    }
     return sent;
   }
 
@@ -87,7 +76,7 @@ class ChatThreadsNotifier extends AsyncNotifier<List<ChatThread>> {
   }
 }
 
-/// Total unread count across all threads for the AppBar Inbox badge.
+/// Total unread count across all authorized branch group threads.
 final totalUnreadMessagesProvider = Provider<int>((ref) {
   final user = ref.watch(currentUserProvider);
   if (user == null) return 0;
@@ -96,17 +85,6 @@ final totalUnreadMessagesProvider = Provider<int>((ref) {
         data: (threads) => threads.fold<int>(0, (sum, t) => sum + t.unreadCount),
       ) ??
       0;
-});
-
-/// Role- & branch-authorized contacts eligible for starting a 1-to-1 DM.
-final chatContactsProvider =
-    FutureProvider.autoDispose<List<ChatContact>>((ref) async {
-  final user = ref.watch(currentUserProvider);
-  if (user == null) return const [];
-  final repo = ref.watch(messagingRepositoryProvider);
-  final isAdmin = user.role == UserRole.systemAdmin;
-  final storeId = isAdmin ? null : ref.watch(activeStoreIdProvider);
-  return repo.getContacts(storeId: storeId);
 });
 
 /// Tracks whether a send request is currently in-flight for a thread.
@@ -219,5 +197,7 @@ String formatChatTimestamp(DateTime? dt) {
   final now = DateTime.now();
   final isToday =
       dt.year == now.year && dt.month == now.month && dt.day == now.day;
-  return isToday ? DateFormat('HH:mm').format(dt) : DateFormat('MMM d, HH:mm').format(dt);
+  return isToday
+      ? DateFormat('HH:mm').format(dt)
+      : DateFormat('MMM d, HH:mm').format(dt);
 }

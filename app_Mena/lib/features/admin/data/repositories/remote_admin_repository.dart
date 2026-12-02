@@ -21,12 +21,14 @@ class RemoteAdminRepository implements AdminRepository {
     required String name,
     required String location,
     bool seedDefaultCatalog = true,
+    List<CustomStaffInput> customStaff = const [],
   }) =>
       guardApiCall(
         () => _dataSource.createBranch(
           name: name,
           location: location,
           seedDefaultCatalog: seedDefaultCatalog,
+          customStaff: customStaff,
         ),
       );
 
@@ -39,18 +41,42 @@ class RemoteAdminRepository implements AdminRepository {
       guardApiCall(() => _dataSource.getBranchStaff(storeId));
 
   @override
+  Future<StaffMember> createStaffUser({
+    required String fullName,
+    required String email,
+    required String password,
+    required String role,
+    required int storeId,
+  }) =>
+      guardApiCall(
+        () => _dataSource.createStaffUser(
+          fullName: fullName,
+          email: email,
+          password: password,
+          role: role,
+          storeId: storeId,
+        ),
+      );
+
+  @override
   Future<StaffMember> updateUserAssignment(
     String userId, {
     String? role,
     int? storeId,
+    String? fullName,
   }) =>
       guardApiCall(
         () => _dataSource.updateUserAssignment(
           userId,
           role: role,
           storeId: storeId,
+          fullName: fullName,
         ),
       );
+
+  @override
+  Future<void> deleteStaffUser(String userId) =>
+      guardApiCall(() => _dataSource.deleteStaffUser(userId));
 
   @override
   Future<List<MasterProductItem>> getMasterCatalog() =>
@@ -77,6 +103,34 @@ class RemoteAdminRepository implements AdminRepository {
           safetyStock: safetyStock,
         ),
       );
+
+  @override
+  Future<MasterProductItem> updateMasterProduct(
+    int masterProductId, {
+    required String sku,
+    required String name,
+    required ProductCategory category,
+    required double unitCost,
+    required double unitPrice,
+    required int shelfLifeDays,
+    required int safetyStock,
+  }) =>
+      guardApiCall(
+        () => _dataSource.updateMasterProduct(
+          masterProductId,
+          sku: sku,
+          name: name,
+          category: category,
+          unitCost: unitCost,
+          unitPrice: unitPrice,
+          shelfLifeDays: shelfLifeDays,
+          safetyStock: safetyStock,
+        ),
+      );
+
+  @override
+  Future<void> deleteMasterProduct(int masterProductId) =>
+      guardApiCall(() => _dataSource.deleteMasterProduct(masterProductId));
 
   @override
   Future<BranchCatalogOverview> getBranchCatalog(int storeId) =>

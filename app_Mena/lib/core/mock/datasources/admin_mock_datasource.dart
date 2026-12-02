@@ -14,12 +14,14 @@ class AdminMockDataSource {
     required String name,
     required String location,
     bool seedDefaultCatalog = true,
+    List<CustomStaffInput> customStaff = const [],
   }) async {
     await Future.delayed(const Duration(milliseconds: 40));
     return _db.createAdminBranch(
       name: name,
       location: location,
       seedDefaultCatalog: seedDefaultCatalog,
+      customStaff: customStaff.map((c) => c.toJson()).toList(growable: false),
     );
   }
 
@@ -33,13 +35,41 @@ class AdminMockDataSource {
     return _db.getBranchStaff(storeId);
   }
 
+  Future<StaffMember> createStaffUser({
+    required String fullName,
+    required String email,
+    required String password,
+    required String role,
+    required int storeId,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 40));
+    return _db.createStaffUser(
+      fullName: fullName,
+      email: email,
+      password: password,
+      role: role,
+      storeId: storeId,
+    );
+  }
+
   Future<StaffMember> updateUserAssignment(
     String userId, {
     String? role,
     int? storeId,
+    String? fullName,
   }) async {
     await Future.delayed(const Duration(milliseconds: 40));
-    return _db.updateUserAssignment(userId, role: role, storeId: storeId);
+    return _db.updateUserAssignment(
+      userId,
+      role: role,
+      storeId: storeId,
+      fullName: fullName,
+    );
+  }
+
+  Future<void> deleteStaffUser(String userId) async {
+    await Future.delayed(const Duration(milliseconds: 40));
+    _db.deleteStaffUser(userId);
   }
 
   Future<List<MasterProductItem>> getMasterCatalog() async {
@@ -66,6 +96,34 @@ class AdminMockDataSource {
       shelfLifeDays: shelfLifeDays,
       safetyStock: safetyStock,
     );
+  }
+
+  Future<MasterProductItem> updateMasterProduct(
+    int masterProductId, {
+    required String sku,
+    required String name,
+    required ProductCategory category,
+    required double unitCost,
+    required double unitPrice,
+    required int shelfLifeDays,
+    required int safetyStock,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 40));
+    return _db.updateMasterProduct(
+      masterProductId,
+      sku: sku,
+      name: name,
+      category: category,
+      unitCost: unitCost,
+      unitPrice: unitPrice,
+      shelfLifeDays: shelfLifeDays,
+      safetyStock: safetyStock,
+    );
+  }
+
+  Future<void> deleteMasterProduct(int masterProductId) async {
+    await Future.delayed(const Duration(milliseconds: 40));
+    _db.deleteMasterProduct(masterProductId);
   }
 
   Future<BranchCatalogOverview> getBranchCatalog(int storeId) async {

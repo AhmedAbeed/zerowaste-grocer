@@ -26,8 +26,14 @@ class _BranchesScreenState extends ConsumerState<BranchesScreen> {
   void _openCreateBranchDialog() {
     final nameController = TextEditingController();
     final locationController = TextEditingController();
+    final customNameCtrl = TextEditingController();
+    final customEmailCtrl = TextEditingController();
+    final customPassCtrl = TextEditingController();
+    String customRole = 'clerk';
+    final List<CustomStaffInput> customStaff = [];
     final formKey = GlobalKey<FormState>();
     bool seedDefaultCatalog = true;
+    bool showCustomForm = false;
     bool isSaving = false;
 
     showDialog(
@@ -116,6 +122,171 @@ class _BranchesScreenState extends ConsumerState<BranchesScreen> {
                           ),
                         ),
                       ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          Text(
+                            'Extra Custom Staff (${customStaff.length})',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          TextButton.icon(
+                            onPressed: isSaving
+                                ? null
+                                : () => setDialogState(
+                                      () => showCustomForm = !showCustomForm,
+                                    ),
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            icon: Icon(
+                              showCustomForm
+                                  ? Icons.expand_less_rounded
+                                  : Icons.person_add_alt_1_rounded,
+                              size: 16,
+                            ),
+                            label: Text(
+                              showCustomForm ? 'Hide' : '+ Add Custom Account',
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (showCustomForm) ...[
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: context.surfaceColor,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: context.cardBorderColor),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              TextField(
+                                controller: customNameCtrl,
+                                enabled: !isSaving,
+                                decoration: const InputDecoration(
+                                  labelText: 'Full Name',
+                                  isDense: true,
+                                  border: OutlineInputBorder(),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              TextField(
+                                controller: customEmailCtrl,
+                                enabled: !isSaving,
+                                decoration: const InputDecoration(
+                                  labelText: 'Custom Email',
+                                  isDense: true,
+                                  border: OutlineInputBorder(),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller: customPassCtrl,
+                                      enabled: !isSaving,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Password',
+                                        isDense: true,
+                                        border: OutlineInputBorder(),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: DropdownButtonFormField<String>(
+                                      initialValue: customRole,
+                                      isExpanded: true,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Role',
+                                        isDense: true,
+                                        border: OutlineInputBorder(),
+                                      ),
+                                      items: const [
+                                        DropdownMenuItem(value: 'manager', child: Text('Manager')),
+                                        DropdownMenuItem(value: 'clerk', child: Text('Clerk')),
+                                        DropdownMenuItem(value: 'auditor', child: Text('Auditor')),
+                                      ],
+                                      onChanged: isSaving
+                                          ? null
+                                          : (val) {
+                                              if (val != null) {
+                                                setDialogState(() => customRole = val);
+                                              }
+                                            },
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: OutlinedButton.icon(
+                                  onPressed: isSaving
+                                      ? null
+                                      : () {
+                                          final fn = customNameCtrl.text.trim();
+                                          final em = customEmailCtrl.text.trim().toLowerCase();
+                                          final pw = customPassCtrl.text.trim();
+                                          if (fn.isEmpty || !em.contains('@') || pw.length < 4) {
+                                            return;
+                                          }
+                                          setDialogState(() {
+                                            customStaff.add(
+                                              CustomStaffInput(
+                                                fullName: fn,
+                                                email: em,
+                                                password: pw,
+                                                role: customRole,
+                                              ),
+                                            );
+                                            customNameCtrl.clear();
+                                            customEmailCtrl.clear();
+                                            customPassCtrl.clear();
+                                            showCustomForm = false;
+                                          });
+                                        },
+                                  icon: const Icon(Icons.add_rounded, size: 16),
+                                  label: const Text('Add to Branch'),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      if (customStaff.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        ...customStaff.asMap().entries.map(
+                          (entry) => Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: Chip(
+                              label: Text(
+                                '${entry.value.fullName} (${entry.value.role}) • ${entry.value.email}',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              onDeleted: isSaving
+                                  ? null
+                                  : () => setDialogState(
+                                        () => customStaff.removeAt(entry.key),
+                                      ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -140,6 +311,7 @@ class _BranchesScreenState extends ConsumerState<BranchesScreen> {
                                 name: nameController.text.trim(),
                                 location: locationController.text.trim(),
                                 seedDefaultCatalog: seedDefaultCatalog,
+                                customStaff: customStaff,
                               );
                           ref.invalidate(adminBranchesProvider);
                           ref.invalidate(adminGlobalAnalyticsProvider);
@@ -282,6 +454,17 @@ class _BranchesScreenState extends ConsumerState<BranchesScreen> {
           ),
         ),
         actions: [
+          TextButton.icon(
+            onPressed: () {
+              Navigator.of(dialogCtx).pop();
+              showDialog<void>(
+                context: context,
+                builder: (_) => ManageStaffDialog(branch: created),
+              );
+            },
+            icon: const Icon(Icons.manage_accounts_rounded, size: 18),
+            label: const Text('Manage Staff'),
+          ),
           if (creds.isNotEmpty)
             TextButton.icon(
               onPressed: () {
@@ -313,9 +496,11 @@ class _BranchesScreenState extends ConsumerState<BranchesScreen> {
     );
   }
 
-  void _openManagersCircularDialog() {
+  void _openCircularBroadcastDialog() {
     final messageController = TextEditingController();
     final formKey = GlobalKey<FormState>();
+    final branches = ref.read(adminBranchesProvider).valueOrNull ?? const [];
+    int? selectedStoreId; // null = Broadcast to All Branch Master Groups
     bool isSending = false;
 
     showDialog(
@@ -329,7 +514,7 @@ class _BranchesScreenState extends ConsumerState<BranchesScreen> {
                 SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Post Managers Circular',
+                    'Post Branch Circular',
                     style: TextStyle(fontWeight: FontWeight.bold),
                   ),
                 ),
@@ -343,11 +528,37 @@ class _BranchesScreenState extends ConsumerState<BranchesScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      'This circular is posted directly into the shared Managers Group thread for all Store Managers.',
+                      'Broadcast an official circular to all Branch Master Groups or target a specific branch.',
                       style: TextStyle(
                         fontSize: 12,
                         color: context.textSecondaryColor,
                       ),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<int?>(
+                      initialValue: selectedStoreId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Target Scope',
+                        border: OutlineInputBorder(),
+                        contentPadding:
+                            EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      ),
+                      items: [
+                        const DropdownMenuItem<int?>(
+                          value: null,
+                          child: Text('All Branches (Company-Wide)'),
+                        ),
+                        ...branches.map(
+                          (b) => DropdownMenuItem<int?>(
+                            value: b.id,
+                            child: Text('${b.name} — Master Group'),
+                          ),
+                        ),
+                      ],
+                      onChanged: isSending
+                          ? null
+                          : (val) => setDialogState(() => selectedStoreId = val),
                     ),
                     const SizedBox(height: 12),
                     TextFormField(
@@ -381,16 +592,20 @@ class _BranchesScreenState extends ConsumerState<BranchesScreen> {
                         try {
                           await ref
                               .read(chatThreadsProvider.notifier)
-                              .postManagersCircular(
+                              .postCircular(
                                 messageController.text.trim(),
+                                storeId: selectedStoreId,
                               );
                           if (dialogCtx.mounted) {
                             Navigator.of(dialogCtx).pop();
                           }
                           messenger.showSnackBar(
-                            const SnackBar(
-                              content:
-                                  Text('Circular posted to Managers Group!'),
+                            SnackBar(
+                              content: Text(
+                                selectedStoreId == null
+                                    ? 'Circular posted to all Branch Master Groups!'
+                                    : 'Circular posted to Branch Master Group!',
+                              ),
                               backgroundColor: AppColors.safe,
                               behavior: SnackBarBehavior.floating,
                             ),
@@ -445,8 +660,8 @@ class _BranchesScreenState extends ConsumerState<BranchesScreen> {
           actions: [
             IconButton(
               icon: const Icon(Icons.campaign_rounded),
-              tooltip: 'Post Managers Circular',
-              onPressed: _openManagersCircularDialog,
+              tooltip: 'Post Branch Circular',
+              onPressed: _openCircularBroadcastDialog,
             ),
             IconButton(
               icon: const Icon(Icons.refresh_rounded),

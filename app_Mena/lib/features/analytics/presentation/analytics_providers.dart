@@ -20,6 +20,16 @@ final analyticsRepositoryProvider = Provider<AnalyticsRepository>((ref) {
 
 /// Read call provider for overall waste metrics in the active store
 final analyticsMetricsProvider = FutureProvider<WasteMetrics>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  if (user == null) {
+    return const WasteMetrics(
+      unitsAtRisk: 0,
+      projectedExposure: 0,
+      pendingOrders: 0,
+      kgSaved: 0,
+      co2Saved: 0,
+    );
+  }
   final storeId = ref.watch(activeStoreIdProvider);
   final repository = ref.watch(analyticsRepositoryProvider);
   return repository.getMetrics(storeId);
@@ -27,6 +37,8 @@ final analyticsMetricsProvider = FutureProvider<WasteMetrics>((ref) async {
 
 /// Read call provider for 30-day actual vs predicted sales series
 final analyticsSalesSeriesProvider = FutureProvider<List<SalesPoint>>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  if (user == null) return const [];
   final storeId = ref.watch(activeStoreIdProvider);
   final repository = ref.watch(analyticsRepositoryProvider);
   return repository.getSalesSeries(storeId);
@@ -34,6 +46,8 @@ final analyticsSalesSeriesProvider = FutureProvider<List<SalesPoint>>((ref) asyn
 
 /// Read call provider for waste breakdown across categories
 final analyticsCategoryWasteProvider = FutureProvider<List<CategoryWaste>>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  if (user == null) return const [];
   final storeId = ref.watch(activeStoreIdProvider);
   final repository = ref.watch(analyticsRepositoryProvider);
   return repository.getCategoryWaste(storeId);

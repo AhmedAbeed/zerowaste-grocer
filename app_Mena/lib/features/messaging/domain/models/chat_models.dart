@@ -1,44 +1,16 @@
-/// Distinguishes multi-user channels (Managers Group) from 1-to-1 chats.
+/// Multi-tier branch group channel classification.
+enum ChatGroupTier {
+  master,
+  clerks,
+  auditors,
+}
+
+/// Thread kind for branch group chats.
 enum ChatThreadType {
   group,
-  direct,
 }
 
-/// Authorized recipient selectable when opening a direct 1-to-1 chat.
-class ChatContact {
-  const ChatContact({
-    required this.userId,
-    required this.name,
-    required this.role,
-    required this.email,
-    this.storeId,
-    this.storeName,
-  });
-
-  final String userId;
-  final String name;
-  final String role;
-  final int? storeId;
-  final String? storeName;
-  final String email;
-
-  String get roleLabel {
-    switch (role.toLowerCase()) {
-      case 'admin':
-        return 'Enterprise Admin';
-      case 'manager':
-        return 'Store Manager';
-      case 'auditor':
-        return 'Inventory Auditor';
-      case 'clerk':
-        return 'Inventory Clerk';
-      default:
-        return role;
-    }
-  }
-}
-
-/// Summary of a user participating in a conversation thread.
+/// Summary of a user participating in a branch group thread.
 class ChatParticipantSummary {
   const ChatParticipantSummary({
     required this.userId,
@@ -53,7 +25,7 @@ class ChatParticipantSummary {
   final int? storeId;
 }
 
-/// Single message inside a direct or Managers Group conversation.
+/// Single message inside a multi-tier branch group thread.
 class ChatMessage {
   const ChatMessage({
     required this.id,
@@ -102,7 +74,7 @@ class ChatMessage {
   }
 }
 
-/// Conversation thread listed in the user's Inbox.
+/// Branch-scoped multi-tier group thread listed in the user's Inbox.
 class ChatThread {
   const ChatThread({
     required this.id,
@@ -110,6 +82,7 @@ class ChatThread {
     required this.title,
     required this.subtitle,
     this.groupKey,
+    this.groupTier,
     this.storeId,
     this.storeName,
     this.unreadCount = 0,
@@ -123,6 +96,7 @@ class ChatThread {
   final int id;
   final ChatThreadType type;
   final String? groupKey;
+  final ChatGroupTier? groupTier;
   final String title;
   final String subtitle;
   final int? storeId;
@@ -134,13 +108,34 @@ class ChatThread {
   final bool lastMessageIsCircular;
   final List<ChatParticipantSummary> participants;
 
-  bool get isManagersGroup =>
-      groupKey == 'managers_group' || type == ChatThreadType.group;
+  ChatGroupTier get resolvedTier {
+    if (groupTier != null) return groupTier!;
+    final key = (groupKey ?? '').toLowerCase();
+    if (key.endsWith('_clerks')) return ChatGroupTier.clerks;
+    if (key.endsWith('_auditors')) return ChatGroupTier.auditors;
+    return ChatGroupTier.master;
+  }
+
+  bool get isMasterGroup => resolvedTier == ChatGroupTier.master;
+  bool get isClerksGroup => resolvedTier == ChatGroupTier.clerks;
+  bool get isAuditorsGroup => resolvedTier == ChatGroupTier.auditors;
+
+  String get tierLabel {
+    switch (resolvedTier) {
+      case ChatGroupTier.master:
+        return 'Master Group';
+      case ChatGroupTier.clerks:
+        return 'Clerks Group';
+      case ChatGroupTier.auditors:
+        return 'Auditors Group';
+    }
+  }
 
   ChatThread copyWith({
     int? id,
     ChatThreadType? type,
     String? groupKey,
+    ChatGroupTier? groupTier,
     String? title,
     String? subtitle,
     int? storeId,
@@ -156,6 +151,7 @@ class ChatThread {
       id: id ?? this.id,
       type: type ?? this.type,
       groupKey: groupKey ?? this.groupKey,
+      groupTier: groupTier ?? this.groupTier,
       title: title ?? this.title,
       subtitle: subtitle ?? this.subtitle,
       storeId: storeId ?? this.storeId,

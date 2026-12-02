@@ -84,8 +84,8 @@ class MockDatabase {
   // Products per store: storeId -> List<Product>
   late final Map<int, List<Product>> _productsByStore;
 
-  // Batches: productId -> List<ProductBatch>
-  late final Map<int, List<ProductBatch>> _batchesByProduct;
+  // Batches per store: storeId -> (productId -> List<ProductBatch>)
+  late final Map<int, Map<int, List<ProductBatch>>> _batchesByStore;
 
   // Predicted demand per product for batch alert evaluation
   late final Map<int, int> _productBatchPredictedDemand;
@@ -429,204 +429,11 @@ class MockDatabase {
       3: _masterCatalog.map((p) => p.copyWith(currentStock: (p.currentStock * 0.9).round())).toList(),
     };
 
-    final now = DateTime.now();
-
-    // Batches with a mix of expiring within 2 days and fresh inventory
-    _batchesByProduct = {
-      1: [
-        ProductBatch(
-          id: 'B-AVO-101',
-          productId: 1,
-          receivedDate: now.subtract(const Duration(days: 1)),
-          expirationDate: now.add(const Duration(days: 4)),
-          remainingQty: 18,
-          discountPct: 0.0,
-        ),
-        ProductBatch(
-          id: 'B-AVO-102',
-          productId: 1,
-          receivedDate: now.subtract(const Duration(days: 2)),
-          expirationDate: now.add(const Duration(days: 3)),
-          remainingQty: 10,
-          discountPct: 0.0,
-        ),
-      ],
-      // Product 2: Expiring in 1 day with surplus (remaining 10, predicted demand 4) -> Alert candidate!
-      2: [
-        ProductBatch(
-          id: 'B-SPN-201',
-          productId: 2,
-          receivedDate: now.subtract(const Duration(days: 4)),
-          expirationDate: now.add(const Duration(days: 1)),
-          remainingQty: 10,
-          discountPct: 0.0,
-        ),
-        ProductBatch(
-          id: 'B-SPN-202',
-          productId: 2,
-          receivedDate: now.subtract(const Duration(days: 1)),
-          expirationDate: now.add(const Duration(days: 5)),
-          remainingQty: 8,
-          discountPct: 0.0,
-        ),
-      ],
-      3: [
-        ProductBatch(
-          id: 'B-APL-301',
-          productId: 3,
-          receivedDate: now.subtract(const Duration(days: 2)),
-          expirationDate: now.add(const Duration(days: 12)),
-          remainingQty: 35,
-          discountPct: 0.0,
-        ),
-      ],
-      4: [
-        ProductBatch(
-          id: 'B-TOM-401',
-          productId: 4,
-          receivedDate: now.subtract(const Duration(days: 3)),
-          expirationDate: now.add(const Duration(days: 4)),
-          remainingQty: 24,
-          discountPct: 0.0,
-        ),
-      ],
-      5: [
-        ProductBatch(
-          id: 'B-MLK-501',
-          productId: 5,
-          receivedDate: now.subtract(const Duration(days: 3)),
-          expirationDate: now.add(const Duration(days: 7)),
-          remainingQty: 25,
-          discountPct: 0.0,
-        ),
-      ],
-      6: [
-        ProductBatch(
-          id: 'B-YOG-601',
-          productId: 6,
-          receivedDate: now.subtract(const Duration(days: 4)),
-          expirationDate: now.add(const Duration(days: 8)),
-          remainingQty: 20,
-          discountPct: 0.0,
-        ),
-      ],
-      7: [
-        ProductBatch(
-          id: 'B-BUT-701',
-          productId: 7,
-          receivedDate: now.subtract(const Duration(days: 5)),
-          expirationDate: now.add(const Duration(days: 25)),
-          remainingQty: 16,
-          discountPct: 0.0,
-        ),
-      ],
-      8: [
-        ProductBatch(
-          id: 'B-CHD-801',
-          productId: 8,
-          receivedDate: now.subtract(const Duration(days: 10)),
-          expirationDate: now.add(const Duration(days: 35)),
-          remainingQty: 14,
-          discountPct: 0.0,
-        ),
-      ],
-      // Product 9: Expiring in 2 days with surplus (remaining 6, predicted demand 2) -> Alert candidate!
-      9: [
-        ProductBatch(
-          id: 'B-SRD-901',
-          productId: 9,
-          receivedDate: now.subtract(const Duration(days: 1)),
-          expirationDate: now.add(const Duration(days: 2)),
-          remainingQty: 6,
-          discountPct: 0.0,
-        ),
-        ProductBatch(
-          id: 'B-SRD-902',
-          productId: 9,
-          receivedDate: now,
-          expirationDate: now.add(const Duration(days: 3)),
-          remainingQty: 6,
-          discountPct: 0.0,
-        ),
-      ],
-      // Product 10: Expiring in 1 day with surplus (remaining 7, predicted demand 3) -> Alert candidate!
-      10: [
-        ProductBatch(
-          id: 'B-CRS-1001',
-          productId: 10,
-          receivedDate: now.subtract(const Duration(days: 1)),
-          expirationDate: now.add(const Duration(days: 1)),
-          remainingQty: 7,
-          discountPct: 0.0,
-        ),
-        ProductBatch(
-          id: 'B-CRS-1002',
-          productId: 10,
-          receivedDate: now,
-          expirationDate: now.add(const Duration(days: 2)),
-          remainingQty: 3,
-          discountPct: 0.0,
-        ),
-      ],
-      11: [
-        ProductBatch(
-          id: 'B-WGB-1101',
-          productId: 11,
-          receivedDate: now.subtract(const Duration(days: 1)),
-          expirationDate: now.add(const Duration(days: 4)),
-          remainingQty: 16,
-          discountPct: 0.0,
-        ),
-      ],
-      12: [
-        ProductBatch(
-          id: 'B-BRC-1201',
-          productId: 12,
-          receivedDate: now.subtract(const Duration(days: 1)),
-          expirationDate: now.add(const Duration(days: 3)),
-          remainingQty: 9,
-          discountPct: 0.0,
-        ),
-      ],
-      13: [
-        ProductBatch(
-          id: 'B-RBX-1301',
-          productId: 13,
-          receivedDate: now.subtract(const Duration(days: 1)),
-          expirationDate: now.add(const Duration(days: 3)),
-          remainingQty: 11,
-          discountPct: 0.0,
-        ),
-      ],
-      // Product 14: Expiring in 2 days with surplus (remaining 8, predicted demand 3) -> Alert candidate!
-      14: [
-        ProductBatch(
-          id: 'B-CHK-1401',
-          productId: 14,
-          receivedDate: now.subtract(const Duration(days: 2)),
-          expirationDate: now.add(const Duration(days: 2)),
-          remainingQty: 8,
-          discountPct: 0.0,
-        ),
-        ProductBatch(
-          id: 'B-CHK-1402',
-          productId: 14,
-          receivedDate: now,
-          expirationDate: now.add(const Duration(days: 4)),
-          remainingQty: 10,
-          discountPct: 0.0,
-        ),
-      ],
-      15: [
-        ProductBatch(
-          id: 'B-GBF-1501',
-          productId: 15,
-          receivedDate: now.subtract(const Duration(days: 1)),
-          expirationDate: now.add(const Duration(days: 3)),
-          remainingQty: 14,
-          discountPct: 0.0,
-        ),
-      ],
+    // Batches per store (mix of expiring within 2 days and fresh inventory)
+    _batchesByStore = {
+      1: _buildSeedBatchesForStore(1),
+      2: _buildSeedBatchesForStore(2),
+      3: _buildSeedBatchesForStore(3),
     };
 
     // Predicted demand for batch surplus calculation
@@ -644,7 +451,7 @@ class MockDatabase {
       3: _deriveAlertsForStore(3),
     };
 
-    // 10 recommendations per store with believable XAI reasons and drivers
+    // Recommendations per store (distinct pending counts across branches)
     _recommendationsByStore = {
       1: _buildRecommendationsForStore(1),
       2: _buildRecommendationsForStore(2),
@@ -695,12 +502,229 @@ class MockDatabase {
     _seedMessaging();
   }
 
+  Map<int, List<ProductBatch>> _buildSeedBatchesForStore(int storeId) {
+    final now = DateTime.now();
+    final prefix = storeId == 1 ? '' : 'S$storeId-';
+    final mult = storeId == 1
+        ? 1.0
+        : (storeId == 2 ? 1.2 : 0.9);
+    int scale(int base) => (base * mult).round();
+    int totalFor(int productId, int fallback) =>
+        _findProduct(storeId, productId)?.currentStock ?? scale(fallback);
+
+    final avo1 = scale(18);
+    final avoTotal = totalFor(1, 28);
+    // For Store 3, keep Spinach batch 1 non-critical so Store 3 has 3 alerts vs Store 1 & 2's 4.
+    final spn1 = storeId == 3 ? 4 : scale(10);
+    final spnTotal = totalFor(2, 18);
+    final srd1 = scale(6);
+    final srdTotal = totalFor(9, 12);
+    final crs1 = scale(7);
+    final crsTotal = totalFor(10, 10);
+    final chk1 = scale(8);
+    final chkTotal = totalFor(14, 18);
+
+    return {
+      1: [
+        ProductBatch(
+          id: '${prefix}B-AVO-101',
+          productId: 1,
+          receivedDate: now.subtract(const Duration(days: 1)),
+          expirationDate: now.add(const Duration(days: 4)),
+          remainingQty: avo1,
+          discountPct: 0.0,
+        ),
+        ProductBatch(
+          id: '${prefix}B-AVO-102',
+          productId: 1,
+          receivedDate: now.subtract(const Duration(days: 2)),
+          expirationDate: now.add(const Duration(days: 3)),
+          remainingQty: (avoTotal - avo1).clamp(0, avoTotal),
+          discountPct: 0.0,
+        ),
+      ],
+      2: [
+        ProductBatch(
+          id: '${prefix}B-SPN-201',
+          productId: 2,
+          receivedDate: now.subtract(const Duration(days: 4)),
+          expirationDate: now.add(Duration(days: storeId == 3 ? 3 : 1)),
+          remainingQty: spn1,
+          discountPct: 0.0,
+        ),
+        ProductBatch(
+          id: '${prefix}B-SPN-202',
+          productId: 2,
+          receivedDate: now.subtract(const Duration(days: 1)),
+          expirationDate: now.add(const Duration(days: 5)),
+          remainingQty: (spnTotal - spn1).clamp(0, spnTotal),
+          discountPct: 0.0,
+        ),
+      ],
+      3: [
+        ProductBatch(
+          id: '${prefix}B-APL-301',
+          productId: 3,
+          receivedDate: now.subtract(const Duration(days: 2)),
+          expirationDate: now.add(const Duration(days: 12)),
+          remainingQty: totalFor(3, 35),
+          discountPct: 0.0,
+        ),
+      ],
+      4: [
+        ProductBatch(
+          id: '${prefix}B-TOM-401',
+          productId: 4,
+          receivedDate: now.subtract(const Duration(days: 3)),
+          expirationDate: now.add(const Duration(days: 4)),
+          remainingQty: totalFor(4, 24),
+          discountPct: 0.0,
+        ),
+      ],
+      5: [
+        ProductBatch(
+          id: '${prefix}B-MLK-501',
+          productId: 5,
+          receivedDate: now.subtract(const Duration(days: 3)),
+          expirationDate: now.add(const Duration(days: 7)),
+          remainingQty: totalFor(5, 25),
+          discountPct: 0.0,
+        ),
+      ],
+      6: [
+        ProductBatch(
+          id: '${prefix}B-YOG-601',
+          productId: 6,
+          receivedDate: now.subtract(const Duration(days: 4)),
+          expirationDate: now.add(const Duration(days: 8)),
+          remainingQty: totalFor(6, 20),
+          discountPct: 0.0,
+        ),
+      ],
+      7: [
+        ProductBatch(
+          id: '${prefix}B-BUT-701',
+          productId: 7,
+          receivedDate: now.subtract(const Duration(days: 5)),
+          expirationDate: now.add(const Duration(days: 25)),
+          remainingQty: totalFor(7, 16),
+          discountPct: 0.0,
+        ),
+      ],
+      8: [
+        ProductBatch(
+          id: '${prefix}B-CHD-801',
+          productId: 8,
+          receivedDate: now.subtract(const Duration(days: 10)),
+          expirationDate: now.add(const Duration(days: 35)),
+          remainingQty: totalFor(8, 14),
+          discountPct: 0.0,
+        ),
+      ],
+      9: [
+        ProductBatch(
+          id: '${prefix}B-SRD-901',
+          productId: 9,
+          receivedDate: now.subtract(const Duration(days: 1)),
+          expirationDate: now.add(const Duration(days: 2)),
+          remainingQty: srd1,
+          discountPct: 0.0,
+        ),
+        ProductBatch(
+          id: '${prefix}B-SRD-902',
+          productId: 9,
+          receivedDate: now,
+          expirationDate: now.add(const Duration(days: 3)),
+          remainingQty: (srdTotal - srd1).clamp(0, srdTotal),
+          discountPct: 0.0,
+        ),
+      ],
+      10: [
+        ProductBatch(
+          id: '${prefix}B-CRS-1001',
+          productId: 10,
+          receivedDate: now.subtract(const Duration(days: 1)),
+          expirationDate: now.add(const Duration(days: 1)),
+          remainingQty: crs1,
+          discountPct: 0.0,
+        ),
+        ProductBatch(
+          id: '${prefix}B-CRS-1002',
+          productId: 10,
+          receivedDate: now,
+          expirationDate: now.add(const Duration(days: 2)),
+          remainingQty: (crsTotal - crs1).clamp(0, crsTotal),
+          discountPct: 0.0,
+        ),
+      ],
+      11: [
+        ProductBatch(
+          id: '${prefix}B-WGB-1101',
+          productId: 11,
+          receivedDate: now.subtract(const Duration(days: 1)),
+          expirationDate: now.add(const Duration(days: 4)),
+          remainingQty: totalFor(11, 16),
+          discountPct: 0.0,
+        ),
+      ],
+      12: [
+        ProductBatch(
+          id: '${prefix}B-BRC-1201',
+          productId: 12,
+          receivedDate: now.subtract(const Duration(days: 1)),
+          expirationDate: now.add(const Duration(days: 3)),
+          remainingQty: totalFor(12, 9),
+          discountPct: 0.0,
+        ),
+      ],
+      13: [
+        ProductBatch(
+          id: '${prefix}B-RBX-1301',
+          productId: 13,
+          receivedDate: now.subtract(const Duration(days: 1)),
+          expirationDate: now.add(const Duration(days: 3)),
+          remainingQty: totalFor(13, 11),
+          discountPct: 0.0,
+        ),
+      ],
+      14: [
+        ProductBatch(
+          id: '${prefix}B-CHK-1401',
+          productId: 14,
+          receivedDate: now.subtract(const Duration(days: 2)),
+          expirationDate: now.add(const Duration(days: 2)),
+          remainingQty: chk1,
+          discountPct: 0.0,
+        ),
+        ProductBatch(
+          id: '${prefix}B-CHK-1402',
+          productId: 14,
+          receivedDate: now,
+          expirationDate: now.add(const Duration(days: 4)),
+          remainingQty: (chkTotal - chk1).clamp(0, chkTotal),
+          discountPct: 0.0,
+        ),
+      ],
+      15: [
+        ProductBatch(
+          id: '${prefix}B-GBF-1501',
+          productId: 15,
+          receivedDate: now.subtract(const Duration(days: 1)),
+          expirationDate: now.add(const Duration(days: 3)),
+          remainingQty: totalFor(15, 14),
+          discountPct: 0.0,
+        ),
+      ],
+    };
+  }
+
   // --- Alert Derivation ---
   List<SpoilageAlert> _deriveAlertsForStore(int storeId) {
     final alerts = <SpoilageAlert>[];
     final now = DateTime.now();
+    final storeBatches = _batchesByStore[storeId] ?? const <int, List<ProductBatch>>{};
 
-    for (final entry in _batchesByProduct.entries) {
+    for (final entry in storeBatches.entries) {
       final productId = entry.key;
       final batches = entry.value;
       final predictedDemand = _productBatchPredictedDemand[productId] ?? 999;
@@ -730,9 +754,9 @@ class MockDatabase {
     return alerts;
   }
 
-  // --- Recommendation Construction (10 items per store) ---
+  // --- Recommendation Construction ---
   List<Recommendation> _buildRecommendationsForStore(int storeId) {
-    return [
+    final all = <Recommendation>[
       Recommendation(
         productId: 1,
         productName: 'Organic Hass Avocados',
@@ -894,6 +918,14 @@ class MockDatabase {
         ],
       ),
     ];
+
+    if (storeId == 2) {
+      return all.take(9).toList(growable: false);
+    }
+    if (storeId == 3) {
+      return all.take(8).toList(growable: false);
+    }
+    return all;
   }
 
   List<SalesPoint> _generateSalesSeries({required double base}) {
@@ -922,7 +954,7 @@ class MockDatabase {
   }
 
   Product? _findProduct(int storeId, int productId) {
-    final list = _productsByStore[storeId] ?? _productsByStore[1] ?? [];
+    final list = _productsByStore[storeId] ?? const [];
     for (final p in list) {
       if (p.id == productId) return p;
     }
@@ -996,8 +1028,23 @@ class MockDatabase {
     return List.unmodifiable(_productsByStore[storeId] ?? const []);
   }
 
+  int _resolveBatchStoreId(int productId, AppUser? actor) {
+    if (actor != null && actor.role != UserRole.systemAdmin) {
+      return actor.storeId ?? 1;
+    }
+    if (productId >= 1000 || productId > 15) {
+      for (final entry in _productsByStore.entries) {
+        if (entry.value.any((p) => p.id == productId)) {
+          return entry.key;
+        }
+      }
+    }
+    return 1;
+  }
+
   List<ProductBatch> getBatches(int productId, {AppUser? user}) {
-    return List.unmodifiable(_batchesByProduct[productId] ?? []);
+    final storeId = _resolveBatchStoreId(productId, user ?? _currentUser);
+    return List.unmodifiable(_batchesByStore[storeId]?[productId] ?? const []);
   }
 
   List<Recommendation> getRecommendations(int storeId, [DateTime? targetDate, AppUser? user]) {
@@ -1012,25 +1059,29 @@ class MockDatabase {
     return List.unmodifiable(_approvedOrdersByStore[storeId] ?? const []);
   }
 
-  List<SpoilageAlert> getAlerts(int storeId) {
-    return List.unmodifiable(_alertsByStore[storeId] ?? _alertsByStore[1] ?? []);
+  List<SpoilageAlert> getAlerts(int storeId, {AppUser? user}) {
+    ensureStoreAccess(storeId, user: user, path: '/inventory/alerts');
+    return List.unmodifiable(_alertsByStore[storeId] ?? const []);
   }
 
-  List<SalesPoint> getSalesSeries(int storeId) {
-    return List.unmodifiable(_salesPointsByStore[storeId] ?? _salesPointsByStore[1] ?? []);
+  List<SalesPoint> getSalesSeries(int storeId, {AppUser? user}) {
+    ensureStoreAccess(storeId, user: user, path: '/analytics/sales-series');
+    return List.unmodifiable(_salesPointsByStore[storeId] ?? const []);
   }
 
-  List<CategoryWaste> getCategoryWaste(int storeId) {
-    final wasteMap = _categoryWasteByStore[storeId] ?? _categoryWasteByStore[1] ?? {};
+  List<CategoryWaste> getCategoryWaste(int storeId, {AppUser? user}) {
+    ensureStoreAccess(storeId, user: user, path: '/analytics/category-waste');
+    final wasteMap = _categoryWasteByStore[storeId] ?? const {};
     return wasteMap.entries
         .map((e) => CategoryWaste(category: e.key, units: e.value))
         .toList(growable: false);
   }
 
   /// Dashboard metrics dynamically computed from current mock state
-  WasteMetrics getMetrics(int storeId) {
-    final alerts = _alertsByStore[storeId] ?? _alertsByStore[1] ?? [];
-    final recommendations = _recommendationsByStore[storeId] ?? _recommendationsByStore[1] ?? [];
+  WasteMetrics getMetrics(int storeId, {AppUser? user}) {
+    ensureStoreAccess(storeId, user: user, path: '/analytics/waste-metrics');
+    final alerts = _alertsByStore[storeId] ?? const [];
+    final recommendations = _recommendationsByStore[storeId] ?? const [];
 
     // Units at risk and exposure from active open alerts
     int unitsAtRisk = 0;
@@ -1071,19 +1122,96 @@ class MockDatabase {
   // --- Public Mutation APIs (mutates state in memory) ---
 
   void submitAudit(int storeId, List<AuditEntry> entries, {AppUser? user}) {
-    ensureStoreAccess(storeId, user: user, path: '/inventory/audit');
+    final actor = user ?? _currentUser;
+    ensureStoreAccess(storeId, user: actor, path: '/inventory/audit');
+    if (actor != null && actor.role != UserRole.inventoryAuditor) {
+      throw BranchForbiddenException(
+        requestOptions: RequestOptions(path: '/inventory/audit'),
+        detail: 'Operation not permitted for current role',
+      );
+    }
+
     final currentProducts = _productsByStore[storeId] ?? [];
     final updatedList = <Product>[];
 
     for (final product in currentProducts) {
       final entry = entries.where((e) => e.productId == product.id).firstOrNull;
       if (entry != null) {
-        updatedList.add(product.copyWith(currentStock: entry.onHandQty));
-        // Add spoiled units to category waste
+        final storeBatches = _batchesByStore.putIfAbsent(storeId, () => {});
+        final rawBatches =
+            List<ProductBatch>.from(storeBatches[product.id] ?? const []);
+        // Sort strictly by FEFO: earliest expiration, then receivedDate, then id
+        rawBatches.sort((a, b) {
+          final expCmp = a.expirationDate.compareTo(b.expirationDate);
+          if (expCmp != 0) return expCmp;
+          final recCmp = a.receivedDate.compareTo(b.receivedDate);
+          if (recCmp != 0) return recCmp;
+          return a.id.compareTo(b.id);
+        });
+
+        final totalBefore = rawBatches.fold<int>(
+          0,
+          (sum, b) => sum + (b.remainingQty > 0 ? b.remainingQty : 0),
+        );
+
+        // Auto-deduct spoiledQty if auditor left onHandQty unchanged while reporting spoilage
+        int effectiveOnHand = entry.onHandQty;
+        if (rawBatches.isNotEmpty &&
+            entry.onHandQty == totalBefore &&
+            entry.spoiledQty > 0) {
+          effectiveOnHand =
+              (totalBefore - entry.spoiledQty).clamp(0, totalBefore);
+        } else if (rawBatches.isEmpty &&
+            entry.onHandQty == product.currentStock &&
+            entry.spoiledQty > 0) {
+          effectiveOnHand =
+              (product.currentStock - entry.spoiledQty).clamp(0, product.currentStock);
+        }
+
+        final delta = effectiveOnHand - totalBefore;
+        if (delta < 0) {
+          int unitsToRemove = -delta;
+          for (int i = 0; i < rawBatches.length && unitsToRemove > 0; i++) {
+            final b = rawBatches[i];
+            if (b.remainingQty <= 0) continue;
+            final deduct =
+                b.remainingQty < unitsToRemove ? b.remainingQty : unitsToRemove;
+            rawBatches[i] = b.copyWith(remainingQty: b.remainingQty - deduct);
+            unitsToRemove -= deduct;
+          }
+        } else if (delta > 0) {
+          if (rawBatches.isNotEmpty) {
+            final lastIdx = rawBatches.length - 1;
+            rawBatches[lastIdx] = rawBatches[lastIdx].copyWith(
+              remainingQty: rawBatches[lastIdx].remainingQty + delta,
+            );
+          } else {
+            final now = DateTime.now();
+            rawBatches.add(
+              ProductBatch(
+                id: 'AUDIT-ADJ-$storeId-${product.id}-${now.millisecondsSinceEpoch}',
+                productId: product.id,
+                receivedDate: now,
+                expirationDate: now.add(
+                  Duration(
+                    days: product.shelfLifeDays > 0 ? product.shelfLifeDays : 1,
+                  ),
+                ),
+                remainingQty: delta,
+                discountPct: 0.0,
+              ),
+            );
+          }
+        }
+
+        _batchesByStore.putIfAbsent(storeId, () => {})[product.id] = rawBatches;
+        updatedList.add(product.copyWith(currentStock: effectiveOnHand));
+
         if (entry.spoiledQty > 0) {
           final wasteMap = _categoryWasteByStore[storeId];
           if (wasteMap != null) {
-            wasteMap[product.category] = (wasteMap[product.category] ?? 0) + entry.spoiledQty;
+            wasteMap[product.category] =
+                (wasteMap[product.category] ?? 0) + entry.spoiledQty;
           }
         }
       } else {
@@ -1094,7 +1222,14 @@ class MockDatabase {
   }
 
   bool approveRecommendations(ApprovalRequest request, {AppUser? user}) {
-    ensureStoreAccess(request.storeId, user: user, path: '/replenishment/approve');
+    final actor = user ?? _currentUser;
+    ensureStoreAccess(request.storeId, user: actor, path: '/replenishment/approve');
+    if (actor != null && actor.role != UserRole.storeManager) {
+      throw BranchForbiddenException(
+        requestOptions: RequestOptions(path: '/replenishment/approve'),
+        detail: 'Operation not permitted for current role',
+      );
+    }
     final currentList = _recommendationsByStore[request.storeId] ?? [];
     final updatedList = <Recommendation>[];
     final historyList = _approvedOrdersByStore.putIfAbsent(request.storeId, () => <ApprovedOrder>[]);
@@ -1135,12 +1270,26 @@ class MockDatabase {
   }
 
   void dismissRecommendation(int storeId, int productId, {AppUser? user}) {
-    ensureStoreAccess(storeId, user: user, path: '/replenishment/dismiss');
+    final actor = user ?? _currentUser;
+    ensureStoreAccess(storeId, user: actor, path: '/replenishment/dismiss');
+    if (actor != null && actor.role != UserRole.storeManager) {
+      throw BranchForbiddenException(
+        requestOptions: RequestOptions(path: '/replenishment/dismiss'),
+        detail: 'Operation not permitted for current role',
+      );
+    }
     _dismissedRecommendationsByStore.putIfAbsent(storeId, () => <int>{}).add(productId);
   }
 
   ApprovedOrder submitCustomOrder(CustomOrderRequest request, {AppUser? user}) {
-    ensureStoreAccess(request.storeId, user: user, path: '/replenishment/custom-order');
+    final actor = user ?? _currentUser;
+    ensureStoreAccess(request.storeId, user: actor, path: '/replenishment/custom-order');
+    if (actor != null && actor.role != UserRole.storeManager) {
+      throw BranchForbiddenException(
+        requestOptions: RequestOptions(path: '/replenishment/custom-order'),
+        detail: 'Operation not permitted for current role',
+      );
+    }
     if (request.quantity <= 0) {
       final req = RequestOptions(path: '/replenishment/custom-order');
       throw DioException(
@@ -1213,16 +1362,63 @@ class MockDatabase {
           appliedDiscountPct: alert.suggestedDiscountPct,
         );
 
-        // Apply discount to the matching product batch
-        final batches = _batchesByProduct[alert.productId] ?? [];
+        // Apply discount strictly to the matching branch batch
+        final batches = _batchesByStore[storeId]?[alert.productId] ?? [];
         for (int b = 0; b < batches.length; b++) {
-          if (batches[b].expirationDate.difference(DateTime.now()).inDays <= 2) {
+          if (batches[b].id == alert.batchId ||
+              batches[b].expirationDate.difference(DateTime.now()).inDays <= 2) {
             batches[b] = batches[b].copyWith(discountPct: alert.suggestedDiscountPct);
           }
         }
+
+        // Phase 3.2: Broadcast automated Clerk Task notification into Branch Clerks Group
+        _postClerkMarkdownTask(
+          storeId: storeId,
+          productName: alert.productName,
+          batchId: alert.batchId ?? alert.id,
+          discountPct: alert.suggestedDiscountPct,
+        );
         break;
       }
     }
+  }
+
+  void _postClerkMarkdownTask({
+    required int storeId,
+    required String productName,
+    required String batchId,
+    required double discountPct,
+  }) {
+    final store = _stores.where((s) => s.id == storeId).firstOrNull;
+    final groups = _ensureBranchGroupsForStore(
+      storeId,
+      store?.name ?? 'Store #$storeId',
+    );
+    final clerksThread = groups[ChatGroupTier.clerks];
+    if (clerksThread == null) return;
+
+    MockUserAccount? sender;
+    final actor = _currentUser;
+    if (actor != null &&
+        (actor.storeId == storeId || actor.role == UserRole.systemAdmin)) {
+      sender = _users.where((u) => u.id == actor.id).firstOrNull;
+    }
+    sender ??= _users
+        .where((u) => u.role == UserRole.storeManager && u.storeId == storeId)
+        .firstOrNull;
+    sender ??= _users.where((u) => u.role == UserRole.systemAdmin).firstOrNull;
+    if (sender == null) return;
+
+    final pct = (discountPct * 100).round();
+    final body =
+        '🚨 Task: Re-price $productName (Batch $batchId) with a $pct% markdown. Move to front shelves.';
+    _appendSeedMessage(
+      clerksThread,
+      sender: sender,
+      body: body,
+      at: DateTime.now(),
+      isCircular: false,
+    );
   }
 
   void dismissAlert(String alertId) {
@@ -1242,10 +1438,19 @@ class MockDatabase {
     required DateTime expirationDate,
     AppUser? user,
   }) {
-    ensureStoreAccess(storeId, user: user, path: '/batches/incoming');
+    final actor = user ?? _currentUser;
+    ensureStoreAccess(storeId, user: actor, path: '/batches/incoming');
+    if (actor != null && actor.role != UserRole.inventoryClerk) {
+      throw BranchForbiddenException(
+        requestOptions: RequestOptions(path: '/batches/incoming'),
+        detail: 'Operation not permitted for current role',
+      );
+    }
     final cleanBatchId = batchId.trim();
-    final duplicateExists = _batchesByProduct.values.any(
-      (list) => list.any((b) => b.id.toLowerCase() == cleanBatchId.toLowerCase()),
+    final duplicateExists = _batchesByStore.values.any(
+      (storeMap) => storeMap.values.any(
+        (list) => list.any((b) => b.id.toLowerCase() == cleanBatchId.toLowerCase()),
+      ),
     );
     if (duplicateExists) {
       final req = RequestOptions(path: '/batches/incoming');
@@ -1261,7 +1466,8 @@ class MockDatabase {
       );
     }
 
-    final existingBatches = _batchesByProduct.putIfAbsent(productId, () => []);
+    final storeBatches = _batchesByStore.putIfAbsent(storeId, () => {});
+    final existingBatches = storeBatches.putIfAbsent(productId, () => []);
     existingBatches.add(
       ProductBatch(
         id: cleanBatchId,
@@ -1297,8 +1503,18 @@ class MockDatabase {
         2: _masterCatalog.map((p) => p.copyWith(currentStock: (p.currentStock * 1.2).round())).toList(),
         3: _masterCatalog.map((p) => p.copyWith(currentStock: (p.currentStock * 0.9).round())).toList(),
       });
+    _batchesByStore.removeWhere((k, _) => k > 3);
+    for (final sId in [1, 2, 3]) {
+      _batchesByStore[sId] = _buildSeedBatchesForStore(sId);
+    }
     _recommendationsByStore.removeWhere((k, _) => k > 3);
-    _alertsByStore.removeWhere((k, _) => k > 3);
+    _alertsByStore
+      ..clear()
+      ..addAll({
+        1: _deriveAlertsForStore(1),
+        2: _deriveAlertsForStore(2),
+        3: _deriveAlertsForStore(3),
+      });
     _salesPointsByStore.removeWhere((k, _) => k > 3);
     _categoryWasteByStore.removeWhere((k, _) => k > 3);
     resetMessaging();
@@ -1351,6 +1567,7 @@ class MockDatabase {
     required String name,
     required String location,
     bool seedDefaultCatalog = true,
+    List<Map<String, String>> customStaff = const [],
   }) {
     final branchName = name.trim();
     final branchLocation = location.trim();
@@ -1388,13 +1605,6 @@ class MockDatabase {
         assignedStores: [nextId],
       );
       _users.add(newUser);
-      if (spec.role == UserRole.storeManager) {
-        _chatThreads
-            .where((t) => t.groupKey == _managersGroupKey)
-            .firstOrNull
-            ?.participantIds
-            .add(newUser.id);
-      }
       generated.add(
         GeneratedStaffCredential(
           role: spec.prefix,
@@ -1402,6 +1612,31 @@ class MockDatabase {
           email: email,
           defaultPassword: defaultPassword,
           fullName: fullName,
+        ),
+      );
+    }
+
+    // Create any optional custom staff requested during branch creation
+    for (final custom in customStaff) {
+      final fullName = (custom['full_name'] ?? '').trim();
+      final email = (custom['email'] ?? '').trim().toLowerCase();
+      final password = (custom['password'] ?? '').trim();
+      final roleStr = (custom['role'] ?? 'clerk').trim();
+      if (email.isEmpty || password.isEmpty) continue;
+      final created = createStaffUser(
+        fullName: fullName.isEmpty ? email.split('@').first : fullName,
+        email: email,
+        password: password,
+        role: roleStr,
+        storeId: nextId,
+      );
+      generated.add(
+        GeneratedStaffCredential(
+          role: created.role,
+          username: created.username,
+          email: created.email,
+          defaultPassword: password,
+          fullName: created.fullName,
         ),
       );
     }
@@ -1437,6 +1672,8 @@ class MockDatabase {
       ProductCategory.butchery: 0,
     };
 
+    _ensureBranchGroupsForStore(nextId, branchName);
+
     final products = _productsByStore[nextId] ?? const [];
     final activeStock = products.fold<int>(0, (sum, p) => sum + p.currentStock);
     final mgr = _users
@@ -1455,7 +1692,7 @@ class MockDatabase {
               fullName: mgr.name,
               email: mgr.email,
             ),
-      staffCount: 3,
+      staffCount: _users.where((u) => u.storeId == nextId).length,
       productCount: products.length,
       activeStock: activeStock,
       generatedAccounts: generated,
@@ -1500,6 +1737,7 @@ class MockDatabase {
     String userId, {
     String? role,
     int? storeId,
+    String? fullName,
   }) {
     final idx = _users.indexWhere((u) => u.id == userId);
     if (idx < 0) {
@@ -1524,29 +1762,24 @@ class MockDatabase {
         detail: 'Target branch #$nextStoreId not found.',
       );
     }
+    final nextName =
+        (fullName != null && fullName.trim().isNotEmpty)
+            ? fullName.trim()
+            : existing.name;
 
     final updated = MockUserAccount(
       id: existing.id,
       email: existing.email,
       password: existing.password,
       acceptedPasswords: existing.acceptedPasswords,
-      name: existing.name,
+      name: nextName,
       role: nextRole,
       storeId: nextStoreId,
       assignedStores: nextStoreId != null ? [nextStoreId] : const [],
     );
     _users[idx] = updated;
 
-    final group = _chatThreads
-        .where((t) => t.groupKey == _managersGroupKey)
-        .firstOrNull;
-    if (group != null) {
-      if (nextRole == UserRole.storeManager) {
-        group.participantIds.add(updated.id);
-      } else {
-        group.participantIds.remove(updated.id);
-      }
-    }
+    _syncAllBranchGroupParticipants();
 
     final storeName = nextStoreId != null
         ? _stores.where((s) => s.id == nextStoreId).firstOrNull?.name
@@ -1560,6 +1793,81 @@ class MockDatabase {
       storeId: updated.storeId,
       storeName: storeName,
     );
+  }
+
+  StaffMember createStaffUser({
+    required String fullName,
+    required String email,
+    required String password,
+    required String role,
+    required int storeId,
+  }) {
+    final cleanEmail = email.trim().toLowerCase();
+    final cleanName = fullName.trim();
+    if (cleanEmail.isEmpty || cleanName.isEmpty || password.trim().isEmpty) {
+      throw BranchForbiddenException(
+        requestOptions: RequestOptions(path: '/admin/users'),
+        detail: 'Full name, email, and password are required.',
+      );
+    }
+    if (!_stores.any((s) => s.id == storeId)) {
+      throw BranchForbiddenException.forStore(storeId, path: '/admin/users');
+    }
+    if (_users.any((u) => u.email.toLowerCase() == cleanEmail)) {
+      final req = RequestOptions(path: '/admin/users');
+      throw DioException(
+        requestOptions: req,
+        response: Response(
+          requestOptions: req,
+          statusCode: 409,
+          data: {'detail': 'Email $cleanEmail is already registered.'},
+        ),
+        type: DioExceptionType.badResponse,
+        message: 'Email $cleanEmail is already registered.',
+      );
+    }
+    final parsedRole = _parseRoleString(role);
+    final newUser = MockUserAccount(
+      id: 'USR-${_nextMockUserSeq++}',
+      email: cleanEmail,
+      password: password.trim(),
+      name: cleanName,
+      role: parsedRole,
+      storeId: storeId,
+      assignedStores: [storeId],
+    );
+    _users.add(newUser);
+    _syncAllBranchGroupParticipants();
+
+    final storeName =
+        _stores.where((s) => s.id == storeId).firstOrNull?.name;
+    return StaffMember(
+      id: newUser.id,
+      username: cleanEmail.split('@').first,
+      email: cleanEmail,
+      fullName: cleanName,
+      role: _roleToCanonical(parsedRole),
+      storeId: storeId,
+      storeName: storeName,
+    );
+  }
+
+  void deleteStaffUser(String userId) {
+    final idx = _users.indexWhere((u) => u.id == userId);
+    if (idx < 0) {
+      throw BranchForbiddenException(
+        requestOptions: RequestOptions(path: '/admin/users/$userId'),
+        detail: 'User $userId not found.',
+      );
+    }
+    if (_users[idx].role == UserRole.systemAdmin) {
+      throw BranchForbiddenException(
+        requestOptions: RequestOptions(path: '/admin/users/$userId'),
+        detail: 'Enterprise Admin account cannot be deleted.',
+      );
+    }
+    _users.removeAt(idx);
+    _syncAllBranchGroupParticipants();
   }
 
   List<MasterProductItem> getMasterCatalog() {
@@ -1623,6 +1931,100 @@ class MockDatabase {
       shelfLifeDays: created.shelfLifeDays,
       safetyStock: created.safetyStock,
     );
+  }
+
+  String _canonicalSku(String sku) {
+    final upper = sku.trim().toUpperCase();
+    return upper.replaceFirst(RegExp(r'-S\d+$'), '');
+  }
+
+  MasterProductItem updateMasterProduct(
+    int masterProductId, {
+    required String sku,
+    required String name,
+    required ProductCategory category,
+    required double unitCost,
+    required double unitPrice,
+    required int shelfLifeDays,
+    required int safetyStock,
+  }) {
+    final idx = _masterCatalog.indexWhere((p) => p.id == masterProductId);
+    if (idx < 0) {
+      throw BranchForbiddenException(
+        requestOptions:
+            RequestOptions(path: '/admin/master-catalog/$masterProductId'),
+        detail: 'Master product #$masterProductId not found.',
+      );
+    }
+    final cleanSku = sku.trim().toUpperCase();
+    final cleanName = name.trim();
+    if (_masterCatalog.any(
+      (p) => p.id != masterProductId && p.sku.toUpperCase() == cleanSku,
+    )) {
+      throw BranchForbiddenException(
+        requestOptions:
+            RequestOptions(path: '/admin/master-catalog/$masterProductId'),
+        detail: 'SKU $cleanSku is already used by another Master Catalog product.',
+      );
+    }
+
+    final previous = _masterCatalog[idx];
+    final oldCanonical = _canonicalSku(previous.sku);
+    final newCanonical = _canonicalSku(cleanSku);
+
+    final updated = previous.copyWith(
+      sku: cleanSku,
+      name: cleanName,
+      category: category,
+      unitCost: unitCost,
+      unitPrice: unitPrice,
+      shelfLifeDays: shelfLifeDays,
+      safetyStock: safetyStock,
+    );
+    _masterCatalog[idx] = updated;
+
+    // Sync core attributes (name, sku, category, unitCost) onto active branch products
+    // while preserving each branch's selling unitPrice and currentStock levels.
+    for (final entry in _productsByStore.entries) {
+      final storeId = entry.key;
+      final branchList = entry.value;
+      _productsByStore[storeId] = branchList.map((bp) {
+        if (_canonicalSku(bp.sku) != oldCanonical) return bp;
+        final suffix = '-S$storeId';
+        final nextBranchSku = bp.sku.toUpperCase().endsWith(suffix)
+            ? '$newCanonical$suffix'
+            : newCanonical;
+        return bp.copyWith(
+          name: cleanName,
+          sku: nextBranchSku,
+          category: category,
+          unitCost: unitCost,
+        );
+      }).toList();
+    }
+
+    return MasterProductItem(
+      id: updated.id,
+      sku: updated.sku,
+      name: updated.name,
+      category: updated.category,
+      unitCost: updated.unitCost,
+      unitPrice: updated.unitPrice,
+      shelfLifeDays: updated.shelfLifeDays,
+      safetyStock: updated.safetyStock,
+    );
+  }
+
+  void deleteMasterProduct(int masterProductId) {
+    final idx = _masterCatalog.indexWhere((p) => p.id == masterProductId);
+    if (idx < 0) {
+      throw BranchForbiddenException(
+        requestOptions:
+            RequestOptions(path: '/admin/master-catalog/$masterProductId'),
+        detail: 'Master product #$masterProductId not found.',
+      );
+    }
+    _masterCatalog.removeAt(idx);
   }
 
   BranchCatalogOverview getBranchCatalog(int storeId) {
@@ -1731,9 +2133,7 @@ class MockDatabase {
     }
   }
 
-  // --- Group 3: Two-Way Internal Messaging & Managers Group ---
-
-  static const String _managersGroupKey = 'managers_group';
+  // --- Phase 1 / Group 3: Multi-Tier Branch Group Messaging ---
 
   void resetMessaging() {
     _chatThreads.clear();
@@ -1753,6 +2153,56 @@ class MockDatabase {
         return 'auditor';
       case UserRole.inventoryClerk:
         return 'clerk';
+    }
+  }
+
+  String _branchGroupKey(int storeId, ChatGroupTier tier) {
+    return 'branch_${storeId}_${tier.name}';
+  }
+
+  String _tierTitle(String storeName, ChatGroupTier tier) {
+    switch (tier) {
+      case ChatGroupTier.master:
+        return '$storeName — Master Group';
+      case ChatGroupTier.clerks:
+        return '$storeName — Clerks Group';
+      case ChatGroupTier.auditors:
+        return '$storeName — Auditors Group';
+    }
+  }
+
+  String _tierSubtitle(String? storeName, ChatGroupTier tier) {
+    final label = storeName ?? 'Branch';
+    switch (tier) {
+      case ChatGroupTier.master:
+        return '$label • Admin, Manager, Clerks & Auditors';
+      case ChatGroupTier.clerks:
+        return '$label • Store Manager & Clerks';
+      case ChatGroupTier.auditors:
+        return '$label • Store Manager & Auditors';
+    }
+  }
+
+  bool _isUserEligibleForTier(
+    MockUserAccount account,
+    int storeId,
+    ChatGroupTier tier,
+  ) {
+    switch (tier) {
+      case ChatGroupTier.master:
+        if (account.role == UserRole.systemAdmin) return true;
+        return account.storeId == storeId ||
+            account.assignedStores.contains(storeId);
+      case ChatGroupTier.clerks:
+        return (account.role == UserRole.storeManager ||
+                account.role == UserRole.inventoryClerk) &&
+            (account.storeId == storeId ||
+                account.assignedStores.contains(storeId));
+      case ChatGroupTier.auditors:
+        return (account.role == UserRole.storeManager ||
+                account.role == UserRole.inventoryAuditor) &&
+            (account.storeId == storeId ||
+                account.assignedStores.contains(storeId));
     }
   }
 
@@ -1797,85 +2247,53 @@ class MockDatabase {
     );
   }
 
-  ({bool allowed, int? storeId, String errorDetail}) _canPairChat(
-    MockUserAccount actor,
-    MockUserAccount target,
+  Map<ChatGroupTier, _MockChatThread> _ensureBranchGroupsForStore(
+    int storeId,
+    String storeName,
   ) {
-    if (actor.id == target.id) {
-      return (
-        allowed: false,
-        storeId: null,
-        errorDetail: 'Cannot start a conversation with yourself.',
-      );
-    }
+    final now = DateTime.now();
+    final created = <ChatGroupTier, _MockChatThread>{};
 
-    final pairRoles = {actor.role, target.role};
-    if (pairRoles.contains(UserRole.systemAdmin) &&
-        pairRoles.contains(UserRole.storeManager)) {
-      final mgr = actor.role == UserRole.storeManager ? actor : target;
-      if (mgr.storeId == null) {
-        return (
-          allowed: false,
-          storeId: null,
-          errorDetail: 'Store Manager does not have an assigned branch.',
-        );
-      }
-      return (allowed: true, storeId: mgr.storeId, errorDetail: '');
-    }
+    for (final tier in [
+      ChatGroupTier.master,
+      ChatGroupTier.clerks,
+      ChatGroupTier.auditors,
+    ]) {
+      final key = _branchGroupKey(storeId, tier);
+      var existing =
+          _chatThreads.where((t) => t.groupKey == key).firstOrNull;
+      final eligibleIds = _users
+          .where((u) => _isUserEligibleForTier(u, storeId, tier))
+          .map((u) => u.id)
+          .toSet();
 
-    if (pairRoles.contains(UserRole.storeManager) &&
-        (pairRoles.contains(UserRole.inventoryClerk) ||
-            pairRoles.contains(UserRole.inventoryAuditor))) {
-      if (actor.storeId == null || target.storeId == null) {
-        return (
-          allowed: false,
-          storeId: null,
-          errorDetail: 'User has no branch assignment.',
+      if (existing == null) {
+        existing = _MockChatThread(
+          id: _nextThreadId++,
+          type: ChatThreadType.group,
+          groupKey: key,
+          groupTier: tier,
+          title: _tierTitle(storeName, tier),
+          storeId: storeId,
+          participantIds: eligibleIds,
+          updatedAt: now.subtract(const Duration(hours: 1)),
         );
+        _chatThreads.add(existing);
+        _chatMessagesByThread[existing.id] = [];
+      } else {
+        existing.participantIds
+          ..clear()
+          ..addAll(eligibleIds);
       }
-      if (actor.storeId != target.storeId) {
-        return (
-          allowed: false,
-          storeId: null,
-          errorDetail:
-              'Access denied: cross-branch direct messaging between branch #${actor.storeId} and branch #${target.storeId} is forbidden.',
-        );
-      }
-      return (allowed: true, storeId: actor.storeId, errorDetail: '');
+      created[tier] = existing;
     }
-
-    return (
-      allowed: false,
-      storeId: null,
-      errorDetail:
-          'Access denied: clerks and auditors may only message their branch Store Manager.',
-    );
+    return created;
   }
 
-  _MockChatThread _createOrFindDirectThreadInternal(
-    MockUserAccount a,
-    MockUserAccount b,
-    int? storeId,
-  ) {
-    for (final t in _chatThreads) {
-      if (t.type == ChatThreadType.direct &&
-          t.participantIds.contains(a.id) &&
-          t.participantIds.contains(b.id)) {
-        return t;
-      }
+  void _syncAllBranchGroupParticipants() {
+    for (final store in _stores) {
+      _ensureBranchGroupsForStore(store.id, store.name);
     }
-    final created = _MockChatThread(
-      id: _nextThreadId++,
-      type: ChatThreadType.direct,
-      groupKey: null,
-      title: '${a.name} & ${b.name}',
-      storeId: storeId,
-      participantIds: {a.id, b.id},
-      updatedAt: DateTime.now(),
-    );
-    _chatThreads.add(created);
-    _chatMessagesByThread[created.id] = [];
-    return created;
   }
 
   void _appendSeedMessage(
@@ -1902,79 +2320,77 @@ class MockDatabase {
 
   void _seedMessaging() {
     final admin = _users.firstWhere((u) => u.role == UserRole.systemAdmin);
-    final managerAndAdminIds = _users
-        .where((u) => u.role == UserRole.systemAdmin || u.role == UserRole.storeManager)
-        .map((u) => u.id)
-        .toSet();
-
     final now = DateTime.now();
-    final managersGroup = _MockChatThread(
-      id: _nextThreadId++,
-      type: ChatThreadType.group,
-      groupKey: _managersGroupKey,
-      title: 'Managers Group',
-      storeId: null,
-      participantIds: managerAndAdminIds,
-      updatedAt: now.subtract(const Duration(hours: 1)),
-    );
-    _chatThreads.add(managersGroup);
-    _chatMessagesByThread[managersGroup.id] = [];
 
-    final mgr1 = _users.firstWhere((u) => u.email == 'manager1@zerowaste.com');
-    _appendSeedMessage(
-      managersGroup,
-      sender: admin,
-      body:
-          'Circular: Expect +20% produce & dairy traffic this weekend. Review markdown candidates twice daily.',
-      at: now.subtract(const Duration(hours: 5)),
-      isCircular: true,
-    );
-    _appendSeedMessage(
-      managersGroup,
-      sender: admin,
-      body:
-          'Circular: Cold-chain expiry audits must be submitted before 6 PM across Branches #1, #2, and #3.',
-      at: now.subtract(const Duration(hours: 2)),
-      isCircular: true,
-    );
-    _appendSeedMessage(
-      managersGroup,
-      sender: mgr1,
-      body:
-          'Metro Downtown acknowledged — morning dairy & produce markdown alerts are already reviewed.',
-      at: now.subtract(const Duration(hours: 1)),
-    );
+    for (final store in _stores) {
+      final groups = _ensureBranchGroupsForStore(store.id, store.name);
+      final mgr = _users
+          .where(
+              (u) => u.role == UserRole.storeManager && u.storeId == store.id)
+          .firstOrNull;
+      final clk = _users
+          .where(
+              (u) => u.role == UserRole.inventoryClerk && u.storeId == store.id)
+          .firstOrNull;
+      final aud = _users
+          .where((u) =>
+              u.role == UserRole.inventoryAuditor && u.storeId == store.id)
+          .firstOrNull;
 
-    // Admin <-> Store #1 Manager private escalation thread
-    final dmAdminMgr1 = _createOrFindDirectThreadInternal(admin, mgr1, mgr1.storeId);
-    _appendSeedMessage(
-      dmAdminMgr1,
-      sender: admin,
-      body: 'Metro Downtown check-in: any high-spoilage SKUs needing extra weekend markdowns?',
-      at: now.subtract(const Duration(minutes: 45)),
-    );
-
-    // Store #1, #2, #3 operational Manager <-> Clerk & Auditor starter threads
-    for (final storeId in [1, 2, 3]) {
-      final mgr = _users.where((u) => u.role == UserRole.storeManager && u.storeId == storeId).firstOrNull;
-      final clk = _users.where((u) => u.role == UserRole.inventoryClerk && u.storeId == storeId).firstOrNull;
-      final aud = _users.where((u) => u.role == UserRole.inventoryAuditor && u.storeId == storeId).firstOrNull;
-      if (mgr != null && clk != null) {
-        final t = _createOrFindDirectThreadInternal(mgr, clk, storeId);
+      final master = groups[ChatGroupTier.master]!;
+      _appendSeedMessage(
+        master,
+        sender: admin,
+        body:
+            'Circular: Welcome to ${store.name} Master Group. Cold-chain expiry audits must be submitted before 6 PM.',
+        at: now.subtract(const Duration(hours: 2)),
+        isCircular: true,
+      );
+      if (mgr != null) {
         _appendSeedMessage(
-          t,
+          master,
           sender: mgr,
-          body: 'Please verify incoming dairy batch expiry dates on Dock A and log them in Catalog.',
+          body:
+              '${store.name} acknowledged — morning produce & dairy markdown checks are live.',
+          at: now.subtract(const Duration(hours: 1)),
+        );
+      }
+
+      final clerksGrp = groups[ChatGroupTier.clerks]!;
+      if (mgr != null) {
+        _appendSeedMessage(
+          clerksGrp,
+          sender: mgr,
+          body:
+              'Please verify incoming dairy batch expiry dates on Dock A and log them in Catalog.',
           at: now.subtract(const Duration(minutes: 30)),
         );
       }
-      if (mgr != null && aud != null) {
-        final t = _createOrFindDirectThreadInternal(mgr, aud, storeId);
+      if (clk != null) {
         _appendSeedMessage(
-          t,
+          clerksGrp,
+          sender: clk,
+          body: 'Dock A receiving checklist active — scanning new shipments now.',
+          at: now.subtract(const Duration(minutes: 22)),
+        );
+      }
+
+      final auditorsGrp = groups[ChatGroupTier.auditors]!;
+      if (mgr != null) {
+        _appendSeedMessage(
+          auditorsGrp,
           sender: mgr,
-          body: 'Let me know once today\'s produce & bakery closing audit counts are posted.',
+          body:
+              'Let me know once today\'s produce & bakery closing audit counts are posted.',
           at: now.subtract(const Duration(minutes: 18)),
+        );
+      }
+      if (aud != null) {
+        _appendSeedMessage(
+          auditorsGrp,
+          sender: aud,
+          body: 'Checking shelf quantities and spoilage remainders now.',
+          at: now.subtract(const Duration(minutes: 10)),
         );
       }
     }
@@ -2007,24 +2423,13 @@ class MockDatabase {
         )
         .toList(growable: false);
 
-    String title = raw.title;
-    String subtitle = 'Enterprise Admin & All Branch Managers';
-    if (raw.type == ChatThreadType.direct) {
-      final peer = participants.where((p) => p.userId != actor.id).firstOrNull;
-      if (peer != null) {
-        title = peer.name;
-        final roleText =
-            peer.role.isEmpty ? '' : '${peer.role[0].toUpperCase()}${peer.role.substring(1)}';
-        subtitle = storeName != null ? '$roleText • $storeName' : roleText;
-      }
-    }
-
     return ChatThread(
       id: raw.id,
       type: raw.type,
       groupKey: raw.groupKey,
-      title: title,
-      subtitle: subtitle,
+      groupTier: raw.groupTier,
+      title: raw.title,
+      subtitle: _tierSubtitle(storeName, raw.groupTier),
       storeId: raw.storeId,
       storeName: storeName,
       unreadCount: unread,
@@ -2049,118 +2454,60 @@ class MockDatabase {
       );
     }
 
-    if (raw.type == ChatThreadType.group || raw.groupKey == _managersGroupKey) {
-      if (actor.role != UserRole.systemAdmin && actor.role != UserRole.storeManager) {
-        throw BranchForbiddenException(
-          requestOptions: RequestOptions(path: path),
-          detail:
-              'Access denied: only Store Managers and Enterprise Admin can access Managers Group.',
-        );
-      }
-      raw.participantIds.add(actor.id);
-      return raw;
-    }
-
-    if (!raw.participantIds.contains(actor.id)) {
+    if (raw.storeId == null ||
+        !_isUserEligibleForTier(actor, raw.storeId!, raw.groupTier)) {
       throw BranchForbiddenException(
         requestOptions: RequestOptions(path: path),
-        detail: 'Access denied: you are not a participant of this conversation.',
+        detail:
+            'Access denied: your role or branch is not authorized for ${raw.title}.',
       );
     }
 
     if (actor.role != UserRole.systemAdmin && raw.storeId != null) {
       ensureStoreAccess(raw.storeId!, user: _currentUser, path: path);
     }
+
+    raw.participantIds.add(actor.id);
     return raw;
   }
 
   List<ChatThread> getChatThreads({int? storeId, AppUser? user}) {
     final actor = _resolveChatActor(user: user);
     if (storeId != null && actor.role != UserRole.systemAdmin) {
-      ensureStoreAccess(storeId, user: user ?? _currentUser, path: '/messages/threads');
+      ensureStoreAccess(
+        storeId,
+        user: user ?? _currentUser,
+        path: '/messages/threads',
+      );
     }
 
+    final seenKeys = <String>{};
     final visible = <_MockChatThread>[];
     for (final t in _chatThreads) {
-      if (t.type == ChatThreadType.group || t.groupKey == _managersGroupKey) {
-        if (actor.role != UserRole.systemAdmin && actor.role != UserRole.storeManager) {
-          continue;
-        }
-        t.participantIds.add(actor.id);
-        visible.add(t);
-        continue;
-      }
-
-      if (!t.participantIds.contains(actor.id)) continue;
+      if (t.storeId == null) continue;
       if (storeId != null && t.storeId != storeId) continue;
+      if (!_isUserEligibleForTier(actor, t.storeId!, t.groupTier)) continue;
+
+      final dedupKey = t.groupKey ?? '${t.id}';
+      if (seenKeys.contains(dedupKey)) continue;
+      seenKeys.add(dedupKey);
+
+      t.participantIds.add(actor.id);
       visible.add(t);
     }
 
     final list = visible.map((t) => _toPublicThread(t, actor)).toList();
+    int tierOrder(ChatGroupTier tier) => switch (tier) {
+          ChatGroupTier.master => 0,
+          ChatGroupTier.clerks => 1,
+          ChatGroupTier.auditors => 2,
+        };
     list.sort((a, b) {
-      if (a.isManagersGroup != b.isManagersGroup) {
-        return a.isManagersGroup ? -1 : 1;
-      }
-      final at = a.lastMessageAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-      final bt = b.lastMessageAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-      return bt.compareTo(at);
+      final storeCmp = (a.storeId ?? 0).compareTo(b.storeId ?? 0);
+      if (storeCmp != 0) return storeCmp;
+      return tierOrder(a.resolvedTier).compareTo(tierOrder(b.resolvedTier));
     });
     return list;
-  }
-
-  List<ChatContact> getChatContacts({int? storeId, AppUser? user}) {
-    final actor = _resolveChatActor(user: user);
-    if (storeId != null && actor.role != UserRole.systemAdmin) {
-      ensureStoreAccess(storeId, user: user ?? _currentUser, path: '/messages/contacts');
-    }
-
-    final contacts = <ChatContact>[];
-    for (final candidate in _users) {
-      final check = _canPairChat(actor, candidate);
-      if (!check.allowed) continue;
-      if (storeId != null && check.storeId != storeId) continue;
-      final storeName = candidate.storeId != null
-          ? _stores.where((s) => s.id == candidate.storeId).firstOrNull?.name
-          : 'Enterprise HQ';
-      contacts.add(
-        ChatContact(
-          userId: candidate.id,
-          name: candidate.name,
-          role: _roleToCanonical(candidate.role),
-          storeId: candidate.storeId,
-          storeName: storeName,
-          email: candidate.email,
-        ),
-      );
-    }
-    return contacts;
-  }
-
-  ChatThread getOrCreateDirectThread(String recipientUserId, {AppUser? user}) {
-    final actor = _resolveChatActor(user: user);
-    final target = _users
-        .where((u) => u.id == recipientUserId || u.email == recipientUserId)
-        .firstOrNull;
-    if (target == null) {
-      throw BranchForbiddenException(
-        requestOptions: RequestOptions(path: '/messages/threads'),
-        detail: 'Recipient user $recipientUserId not found.',
-      );
-    }
-
-    final check = _canPairChat(actor, target);
-    if (!check.allowed) {
-      throw BranchForbiddenException(
-        requestOptions: RequestOptions(path: '/messages/threads'),
-        detail: check.errorDetail,
-      );
-    }
-    if (actor.role != UserRole.systemAdmin && check.storeId != null) {
-      ensureStoreAccess(check.storeId!, user: user ?? _currentUser, path: '/messages/threads');
-    }
-
-    final thread = _createOrFindDirectThreadInternal(actor, target, check.storeId);
-    return _toPublicThread(thread, actor);
   }
 
   List<ChatMessage> getThreadMessages(int threadId, {AppUser? user}) {
@@ -2205,10 +2552,11 @@ class MockDatabase {
     );
 
     if (isCircular &&
-        (actor.role != UserRole.systemAdmin || thread.groupKey != _managersGroupKey)) {
+        (actor.role != UserRole.systemAdmin ||
+            thread.groupTier != ChatGroupTier.master)) {
       throw BranchForbiddenException(
         requestOptions: RequestOptions(path: '/messages/$threadId/send'),
-        detail: 'Only Enterprise Admin can post circulars in the Managers Group.',
+        detail: 'Only Enterprise Admin can post circulars in Branch Master Groups.',
       );
     }
 
@@ -2230,6 +2578,55 @@ class MockDatabase {
     return msg;
   }
 
+  List<ChatMessage> postCircular({
+    required String body,
+    int? storeId,
+    AppUser? user,
+  }) {
+    final clean = body.trim();
+    if (clean.isEmpty) {
+      throw BranchForbiddenException(
+        requestOptions: RequestOptions(path: '/messages/circular'),
+        detail: 'Circular message body cannot be empty.',
+      );
+    }
+
+    final actor = _resolveChatActor(user: user);
+    if (actor.role != UserRole.systemAdmin) {
+      throw BranchForbiddenException(
+        requestOptions: RequestOptions(path: '/messages/circular'),
+        detail: 'Only Enterprise Admin can broadcast branch circulars.',
+      );
+    }
+
+    final targetMasters = _chatThreads
+        .where((t) =>
+            t.groupTier == ChatGroupTier.master &&
+            (storeId == null || t.storeId == storeId))
+        .toList(growable: false);
+
+    final now = DateTime.now();
+    final created = <ChatMessage>[];
+    for (final thread in targetMasters) {
+      final msg = ChatMessage(
+        id: _nextMessageId++,
+        threadId: thread.id,
+        senderId: actor.id,
+        senderName: actor.name,
+        senderRole: _roleToCanonical(actor.role),
+        body: clean,
+        isCircular: true,
+        createdAt: now,
+        isMine: true,
+      );
+      _chatMessagesByThread.putIfAbsent(thread.id, () => []).add(msg);
+      thread.updatedAt = now;
+      thread.lastReadAtByUser[actor.id] = now;
+      created.add(msg);
+    }
+    return created;
+  }
+
   void markThreadRead(int threadId, {AppUser? user}) {
     final actor = _resolveChatActor(user: user);
     final thread = _requireAuthorizedThread(
@@ -2239,12 +2636,13 @@ class MockDatabase {
     );
     final rawMsgs = _chatMessagesByThread[thread.id] ?? const <ChatMessage>[];
     final now = DateTime.now();
-    thread.lastReadAtByUser[actor.id] = rawMsgs.isNotEmpty && rawMsgs.last.createdAt.isAfter(now)
-        ? rawMsgs.last.createdAt
-        : now;
+    thread.lastReadAtByUser[actor.id] =
+        rawMsgs.isNotEmpty && rawMsgs.last.createdAt.isAfter(now)
+            ? rawMsgs.last.createdAt
+            : now;
   }
 
-  /// Generates a realistic simulated peer reply in mock mode for live demos.
+  /// Generates a realistic simulated group teammate reply in mock mode.
   ChatMessage? simulateIncomingReply(
     int threadId, {
     required String promptText,
@@ -2254,8 +2652,11 @@ class MockDatabase {
     final raw = _chatThreads.where((t) => t.id == threadId).firstOrNull;
     if (raw == null) return null;
 
-    final peerId = raw.participantIds.where((id) => id != actor.id).firstOrNull;
-    final peer = peerId != null ? _users.where((u) => u.id == peerId).firstOrNull : null;
+    final peer = raw.participantIds
+        .map((id) => _users.where((u) => u.id == id).firstOrNull)
+        .whereType<MockUserAccount>()
+        .where((u) => u.id != actor.id)
+        .firstOrNull;
     if (peer == null) return null;
 
     final replyText = switch (peer.role) {
@@ -2292,6 +2693,7 @@ class _MockChatThread {
     required this.id,
     required this.type,
     required this.groupKey,
+    required this.groupTier,
     required this.title,
     required this.storeId,
     required this.participantIds,
@@ -2301,6 +2703,7 @@ class _MockChatThread {
   final int id;
   final ChatThreadType type;
   final String? groupKey;
+  final ChatGroupTier groupTier;
   final String title;
   final int? storeId;
   final Set<String> participantIds;

@@ -383,8 +383,9 @@ class ChatThread(Base):
     __tablename__ = "chat_threads"
 
     id = Column(Integer, primary_key=True, autoincrement=True, index=True)
-    thread_type = Column(String(20), nullable=False, index=True)  # GROUP or DIRECT
-    group_key = Column(String(64), unique=True, nullable=True, index=True)  # e.g., "managers_group"
+    thread_type = Column(String(20), nullable=False, index=True)  # GROUP (or legacy DIRECT)
+    group_key = Column(String(64), unique=True, nullable=True, index=True)  # e.g., "branch_1_master"
+    group_tier = Column(String(20), nullable=True, index=True)  # CLERKS, AUDITORS, MASTER
     title = Column(String(150), nullable=False)
     store_id = Column(Integer, ForeignKey("stores.id", ondelete="SET NULL"), nullable=True, index=True)
     created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
@@ -428,6 +429,7 @@ class MasterProduct(Base):
     shelf_life_days = Column(Integer, nullable=False)
     safety_stock = Column(Integer, default=5, nullable=False)
     is_perishable = Column(Boolean, default=True, nullable=False)
+    is_active = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     category = relationship("Category")

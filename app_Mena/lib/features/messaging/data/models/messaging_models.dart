@@ -1,27 +1,5 @@
 import '../../domain/models/chat_models.dart';
 
-class ChatContactModel extends ChatContact {
-  const ChatContactModel({
-    required super.userId,
-    required super.name,
-    required super.role,
-    required super.email,
-    super.storeId,
-    super.storeName,
-  });
-
-  factory ChatContactModel.fromJson(Map<String, dynamic> json) {
-    return ChatContactModel(
-      userId: (json['user_id'] ?? '').toString(),
-      name: json['name'] as String? ?? '',
-      role: json['role'] as String? ?? 'clerk',
-      storeId: (json['store_id'] as num?)?.toInt(),
-      storeName: json['store_name'] as String?,
-      email: json['email'] as String? ?? '',
-    );
-  }
-}
-
 class ChatParticipantModel extends ChatParticipantSummary {
   const ChatParticipantModel({
     required super.userId,
@@ -62,7 +40,8 @@ class ChatMessageModel extends ChatMessage {
       senderRole: json['sender_role'] as String? ?? '',
       body: json['body'] as String? ?? '',
       isCircular: json['is_circular'] as bool? ?? false,
-      createdAt: DateTime.tryParse(json['created_at'] as String? ?? '') ?? DateTime.now(),
+      createdAt:
+          DateTime.tryParse(json['created_at'] as String? ?? '') ?? DateTime.now(),
       isMine: json['is_mine'] as bool? ?? false,
     );
   }
@@ -75,6 +54,7 @@ class ChatThreadModel extends ChatThread {
     required super.title,
     required super.subtitle,
     super.groupKey,
+    super.groupTier,
     super.storeId,
     super.storeName,
     super.unreadCount,
@@ -85,15 +65,32 @@ class ChatThreadModel extends ChatThread {
     super.participants,
   });
 
+  static ChatGroupTier? _parseTier(String? rawTier, String? groupKey) {
+    switch ((rawTier ?? '').toUpperCase()) {
+      case 'CLERKS':
+        return ChatGroupTier.clerks;
+      case 'AUDITORS':
+        return ChatGroupTier.auditors;
+      case 'MASTER':
+        return ChatGroupTier.master;
+    }
+    final key = (groupKey ?? '').toLowerCase();
+    if (key.endsWith('_clerks')) return ChatGroupTier.clerks;
+    if (key.endsWith('_auditors')) return ChatGroupTier.auditors;
+    if (key.endsWith('_master')) return ChatGroupTier.master;
+    return null;
+  }
+
   factory ChatThreadModel.fromJson(Map<String, dynamic> json) {
-    final rawType = (json['thread_type'] as String? ?? 'DIRECT').toUpperCase();
+    final groupKey = json['group_key'] as String?;
     final rawParticipants = (json['participants'] as List<dynamic>?) ?? const [];
 
     return ChatThreadModel(
       id: (json['id'] as num).toInt(),
-      type: rawType == 'GROUP' ? ChatThreadType.group : ChatThreadType.direct,
-      groupKey: json['group_key'] as String?,
-      title: json['title'] as String? ?? 'Conversation',
+      type: ChatThreadType.group,
+      groupKey: groupKey,
+      groupTier: _parseTier(json['group_tier'] as String?, groupKey),
+      title: json['title'] as String? ?? 'Branch Group',
       subtitle: json['subtitle'] as String? ?? '',
       storeId: (json['store_id'] as num?)?.toInt(),
       storeName: json['store_name'] as String?,

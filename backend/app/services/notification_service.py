@@ -12,7 +12,12 @@ from app.models.models import Store, ProductBatch, Notification, AlertAction
 from app.services.alert_service import evaluate_store_spoilage_alerts
 
 
-def is_batch_dismissed(db: Session, batch_id: str, now: Optional[datetime] = None) -> bool:
+def is_batch_dismissed(
+    db: Session,
+    batch_id: str,
+    now: Optional[datetime] = None,
+    store_id: Optional[int] = None,
+) -> bool:
     """
     True if there is an AlertAction row with action == 'DISMISSED' for this batch
     and dismissed_until > now (evaluating the most recent row by created_at, id).
@@ -20,10 +25,14 @@ def is_batch_dismissed(db: Session, batch_id: str, now: Optional[datetime] = Non
     if now is None:
         now = datetime.now()
 
+    query = db.query(AlertAction).filter(
+        AlertAction.batch_id == batch_id,
+        AlertAction.action == "DISMISSED",
+    )
+    if store_id is not None:
+        query = query.filter(AlertAction.store_id == store_id)
     action = (
-        db.query(AlertAction)
-        .filter(AlertAction.batch_id == batch_id, AlertAction.action == "DISMISSED")
-        .order_by(AlertAction.created_at.desc(), AlertAction.id.desc())
+        query.order_by(AlertAction.created_at.desc(), AlertAction.id.desc())
         .first()
     )
     if action and action.dismissed_until and action.dismissed_until > now:
@@ -62,7 +71,7 @@ def run_daily_markdown_job(db: Session, now: Optional[datetime] = None) -> Dict[
                 parts = alert["id"].split("-")
                 batch_id = "-".join(parts[2:]) if len(parts) >= 3 else alert["id"]
 
-            if is_batch_dismissed(db, batch_id, now):
+            if is_batch_dismissed(db, batch_id, now, store_id=store.id):
                 skipped_dismissed += 1
                 continue
 

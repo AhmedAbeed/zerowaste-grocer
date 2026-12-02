@@ -98,6 +98,16 @@ final recommendationsProvider =
   RecommendationsNotifier.new,
 );
 
+/// Full SKU replenishment forecast lookup (used by Custom Order AI Guidance).
+final storeRecommendationsLookupProvider =
+    FutureProvider.autoDispose<List<Recommendation>>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  if (user == null) return const [];
+  final storeId = ref.watch(activeStoreIdProvider);
+  final repository = ref.watch(reorderRepositoryProvider);
+  return repository.getRecommendations(storeId);
+});
+
 /// Approved AI and manual on-demand orders history for the active store.
 class ApprovedOrdersNotifier extends AsyncNotifier<List<ApprovedOrder>> {
   @override

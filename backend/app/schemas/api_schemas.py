@@ -273,6 +273,12 @@ class BranchDetailResponse(BaseModel):
     active_stock: int = 0
     generated_accounts: List[GeneratedCredentialResponse] = Field(default_factory=list)
 
+class CustomStaffCreateItem(BaseModel):
+    full_name: str
+    email: str
+    password: str = Field(min_length=4)
+    role: str
+
 class BranchCreateRequest(BaseModel):
     name: str
     location: str
@@ -280,6 +286,7 @@ class BranchCreateRequest(BaseModel):
     lon: float = 0.0
     manager_id: Optional[int] = None
     seed_default_catalog: bool = True
+    custom_staff: List[CustomStaffCreateItem] = Field(default_factory=list)
 
 class StaffUserResponse(BaseModel):
     id: int
@@ -291,9 +298,17 @@ class StaffUserResponse(BaseModel):
     store_name: Optional[str] = None
     is_active: bool = True
 
+class CreateStaffUserRequest(BaseModel):
+    full_name: str
+    email: str
+    password: str = Field(min_length=4)
+    role: str
+    store_id: int
+
 class UpdateUserAssignmentRequest(BaseModel):
     role: Optional[str] = None
     store_id: Optional[int] = None
+    full_name: Optional[str] = None
 
 class MasterProductResponse(BaseModel):
     id: int
@@ -305,8 +320,18 @@ class MasterProductResponse(BaseModel):
     shelf_life_days: int
     safety_stock: int
     is_perishable: bool = True
+    is_active: bool = True
 
 class CreateMasterProductRequest(BaseModel):
+    sku: str
+    name: str
+    category: str
+    unit_cost: float = Field(gt=0)
+    unit_price: float = Field(gt=0)
+    shelf_life_days: int = Field(ge=1)
+    safety_stock: int = Field(ge=1)
+
+class UpdateMasterProductRequest(BaseModel):
     sku: str
     name: str
     category: str
@@ -353,15 +378,7 @@ class GlobalAnalyticsResponse(BaseModel):
     total_diverted_kg: float
     stores: List[StoreGlobalSummary]
 
-# 10. Group 3: Two-Way Internal Messaging System
-class ChatContactResponse(BaseModel):
-    user_id: str
-    name: str
-    role: str
-    store_id: Optional[int] = None
-    store_name: Optional[str] = None
-    email: str
-
+# 10. Group 3 / Phase 1: Multi-Tier Branch Group Messaging System
 class ChatParticipantSummary(BaseModel):
     user_id: str
     name: str
@@ -381,8 +398,9 @@ class ChatMessageResponse(BaseModel):
 
 class ChatThreadResponse(BaseModel):
     id: int
-    thread_type: str  # "GROUP" or "DIRECT"
+    thread_type: str = "GROUP"
     group_key: Optional[str] = None
+    group_tier: Optional[str] = None
     title: str
     subtitle: str
     store_id: Optional[int] = None
@@ -394,12 +412,13 @@ class ChatThreadResponse(BaseModel):
     last_message_is_circular: bool = False
     participants: List[ChatParticipantSummary] = []
 
-class CreateDirectThreadRequest(BaseModel):
-    recipient_user_id: Union[int, str]
-
 class SendMessageRequest(BaseModel):
     body: str
     is_circular: bool = False
+
+class CircularBroadcastRequest(BaseModel):
+    body: str
+    store_id: Optional[int] = None
 
 class MarkThreadReadResponse(BaseModel):
     status: str = "ok"

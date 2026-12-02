@@ -22,6 +22,7 @@ from app.services.notification_service import (
     dismiss_batch
 )
 from app.services.alert_service import evaluate_store_spoilage_alerts
+from app.services.messaging_service import post_clerk_markdown_task, ws_connection_manager
 from app.core.security import get_current_user, require_roles, verify_branch_access
 
 router = APIRouter(tags=["alerts"])
@@ -78,7 +79,7 @@ def get_alerts(
     status_code=status.HTTP_200_OK,
     summary="Alias for resolving dynamic markdown alert"
 )
-def action_markdown(
+async def action_markdown(
     request: MarkdownActionRequest,
     db: Session = Depends(get_db),
     current_user: dict = Depends(require_roles("manager"))
@@ -110,7 +111,18 @@ def action_markdown(
     if request.action == "accept":
         discount = 0.40 if days_to_expiry <= 1 else 0.25
         batch.current_discount_pct = discount
+        task_event = post_clerk_markdown_task(
+            db=db,
+            store_id=batch.product.store_id,
+            product_name=batch.product.name,
+            batch_id=batch.id,
+            discount_pct=discount,
+        )
         db.commit()
+        if task_event is not None:
+            await ws_connection_manager.broadcast(
+                task_event["thread_id"], task_event["payload"]
+            )
         return MarkdownActionResponse(
             status="success",
             alert_id=request.alert_id,

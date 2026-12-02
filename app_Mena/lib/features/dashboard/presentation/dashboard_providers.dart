@@ -20,6 +20,16 @@ final dashboardRepositoryProvider = Provider<DashboardRepository>((ref) {
 
 /// Read call provider for high-level dashboard summary metrics in the active store
 final dashboardMetricsProvider = FutureProvider<WasteMetrics>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  if (user == null) {
+    return const WasteMetrics(
+      unitsAtRisk: 0,
+      projectedExposure: 0,
+      pendingOrders: 0,
+      kgSaved: 0,
+      co2Saved: 0,
+    );
+  }
   final storeId = ref.watch(activeStoreIdProvider);
   final repository = ref.watch(dashboardRepositoryProvider);
   return repository.getSummary(storeId);

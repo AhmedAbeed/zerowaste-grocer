@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 
 import '../../../catalog/domain/models/product.dart';
+import '../../domain/models/admin_models.dart';
 import '../models/admin_api_models.dart';
 
 class AdminRemoteDataSource {
@@ -20,6 +21,7 @@ class AdminRemoteDataSource {
     required String name,
     required String location,
     bool seedDefaultCatalog = true,
+    List<CustomStaffInput> customStaff = const [],
   }) async {
     final res = await _dio.post(
       '/admin/branches',
@@ -27,6 +29,8 @@ class AdminRemoteDataSource {
         'name': name,
         'location': location,
         'seed_default_catalog': seedDefaultCatalog,
+        if (customStaff.isNotEmpty)
+          'custom_staff': customStaff.map((c) => c.toJson()).toList(growable: false),
       },
     );
     return AdminBranchSummaryModel.fromJson(res.data as Map<String, dynamic>);
@@ -45,19 +49,45 @@ class AdminRemoteDataSource {
         .toList(growable: false);
   }
 
+  Future<StaffMemberModel> createStaffUser({
+    required String fullName,
+    required String email,
+    required String password,
+    required String role,
+    required int storeId,
+  }) async {
+    final res = await _dio.post(
+      '/admin/users',
+      data: {
+        'full_name': fullName,
+        'email': email,
+        'password': password,
+        'role': role,
+        'store_id': storeId,
+      },
+    );
+    return StaffMemberModel.fromJson(res.data as Map<String, dynamic>);
+  }
+
   Future<StaffMemberModel> updateUserAssignment(
     String userId, {
     String? role,
     int? storeId,
+    String? fullName,
   }) async {
     final res = await _dio.patch(
       '/admin/users/$userId',
       data: {
         'role': ?role,
         'store_id': ?storeId,
+        'full_name': ?fullName,
       },
     );
     return StaffMemberModel.fromJson(res.data as Map<String, dynamic>);
+  }
+
+  Future<void> deleteStaffUser(String userId) async {
+    await _dio.delete('/admin/users/$userId');
   }
 
   Future<List<MasterProductModel>> getMasterCatalog() async {
@@ -90,6 +120,35 @@ class AdminRemoteDataSource {
       },
     );
     return MasterProductModel.fromJson(res.data as Map<String, dynamic>);
+  }
+
+  Future<MasterProductModel> updateMasterProduct(
+    int masterProductId, {
+    required String sku,
+    required String name,
+    required ProductCategory category,
+    required double unitCost,
+    required double unitPrice,
+    required int shelfLifeDays,
+    required int safetyStock,
+  }) async {
+    final res = await _dio.put(
+      '/admin/master-catalog/$masterProductId',
+      data: {
+        'sku': sku,
+        'name': name,
+        'category': category.name,
+        'unit_cost': unitCost,
+        'unit_price': unitPrice,
+        'shelf_life_days': shelfLifeDays,
+        'safety_stock': safetyStock,
+      },
+    );
+    return MasterProductModel.fromJson(res.data as Map<String, dynamic>);
+  }
+
+  Future<void> deleteMasterProduct(int masterProductId) async {
+    await _dio.delete('/admin/master-catalog/$masterProductId');
   }
 
   Future<BranchCatalogOverviewModel> getBranchCatalog(int storeId) async {

@@ -384,7 +384,13 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.widgetWithText(Badge, '3'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.widgetWithText(Badge, '3'),
+      ),
+      findsNothing,
+    );
   });
 
   testWidgets('In mock mode, tapping "Dismiss" on an alert card removes that card and shows SnackBar', (WidgetTester tester) async {

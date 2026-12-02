@@ -8,17 +8,29 @@ abstract class AdminRepository {
     required String name,
     required String location,
     bool seedDefaultCatalog = true,
+    List<CustomStaffInput> customStaff = const [],
   });
 
   Future<AdminGlobalAnalytics> getGlobalAnalytics();
 
   Future<List<StaffMember>> getBranchStaff(int storeId);
 
+  Future<StaffMember> createStaffUser({
+    required String fullName,
+    required String email,
+    required String password,
+    required String role,
+    required int storeId,
+  });
+
   Future<StaffMember> updateUserAssignment(
     String userId, {
     String? role,
     int? storeId,
+    String? fullName,
   });
+
+  Future<void> deleteStaffUser(String userId);
 
   Future<List<MasterProductItem>> getMasterCatalog();
 
@@ -31,6 +43,19 @@ abstract class AdminRepository {
     required int shelfLifeDays,
     required int safetyStock,
   });
+
+  Future<MasterProductItem> updateMasterProduct(
+    int masterProductId, {
+    required String sku,
+    required String name,
+    required ProductCategory category,
+    required double unitCost,
+    required double unitPrice,
+    required int shelfLifeDays,
+    required int safetyStock,
+  });
+
+  Future<void> deleteMasterProduct(int masterProductId);
 
   Future<BranchCatalogOverview> getBranchCatalog(int storeId);
 

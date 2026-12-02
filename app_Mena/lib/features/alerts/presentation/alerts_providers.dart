@@ -6,6 +6,7 @@ import '../../../core/network/dio_client.dart';
 import '../../auth/presentation/auth_providers.dart';
 import '../../catalog/presentation/catalog_providers.dart';
 import '../../dashboard/presentation/dashboard_providers.dart';
+import '../../messaging/presentation/messaging_providers.dart';
 import '../data/repositories/remote_alerts_repository.dart';
 import '../domain/models/spoilage_alert.dart';
 import '../domain/repositories/alerts_repository.dart';
@@ -55,6 +56,8 @@ class AlertsNotifier extends AsyncNotifier<List<SpoilageAlert>> {
     ref.invalidate(dashboardMetricsProvider);
     ref.invalidate(productsProvider);
     ref.invalidate(productBatchesProvider(alert.productId));
+    ref.invalidate(chatThreadsProvider);
+    ref.invalidate(chatMessagesProvider);
   }
 
   Future<void> dismissAlert(SpoilageAlert alert) async {

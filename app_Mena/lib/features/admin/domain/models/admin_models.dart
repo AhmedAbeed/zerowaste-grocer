@@ -169,3 +169,24 @@ class BranchCatalogOverview {
   final List<BranchCatalogItem> assignedItems;
   final List<MasterProductItem> availableMasterItems;
 }
+
+class CustomStaffInput {
+  const CustomStaffInput({
+    required this.fullName,
+    required this.email,
+    required this.password,
+    this.role = 'clerk',
+  });
+
+  final String fullName;
+  final String email;
+  final String password;
+  final String role;
+
+  Map<String, String> toJson() => {
+        'full_name': fullName,
+        'email': email,
+        'password': password,
+        'role': role,
+      };
+}

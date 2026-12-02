@@ -18,10 +18,12 @@ from app.schemas.api_schemas import (
     BranchCreateRequest,
     BranchDetailResponse,
     CreateMasterProductRequest,
+    CreateStaffUserRequest,
     GlobalAnalyticsResponse,
     MasterProductResponse,
     StaffUserResponse,
     StoreGlobalSummary,
+    UpdateMasterProductRequest,
     UpdateUserAssignmentRequest,
 )
 from app.services.admin_service import (
@@ -29,6 +31,9 @@ from app.services.admin_service import (
     auto_seed_branch_staff,
     build_branch_detail,
     create_master_product,
+    create_staff_user,
+    delete_master_product,
+    delete_staff_user,
     ensure_master_catalog_seeded,
     get_branch_catalog_overview,
     remove_product_from_branch,
@@ -36,6 +41,7 @@ from app.services.admin_service import (
     serialize_master_product,
     serialize_staff_user,
     sync_user_managers_group_membership,
+    update_master_product,
 )
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -110,6 +116,7 @@ def create_admin_branch(
         db,
         new_store,
         existing_manager=existing_manager,
+        custom_staff=request.custom_staff,
     )
 
     if request.seed_default_catalog:
@@ -147,11 +154,27 @@ def get_branch_staff(
     return [serialize_staff_user(u, store.name) for u in staff]
 
 
+@router.post(
+    "/users",
+    response_model=StaffUserResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a custom staff user assigned to a branch and sync group chats (admin only)",
+)
+def create_branch_staff_user(
+    request: CreateStaffUserRequest,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_roles("admin")),
+):
+    user = create_staff_user(db, request)
+    store = db.query(Store).filter(Store.id == user.store_id).first()
+    return serialize_staff_user(user, store.name if store else None)
+
+
 @router.patch(
     "/users/{user_id}",
     response_model=StaffUserResponse,
     status_code=status.HTTP_200_OK,
-    summary="Update a staff member's role or assigned branch (admin only)",
+    summary="Update a staff member's role, name, or assigned branch (admin only)",
 )
 def update_user_assignment(
     user_id: int,
@@ -159,7 +182,7 @@ def update_user_assignment(
     db: Session = Depends(get_db),
     current_user: dict = Depends(require_roles("admin")),
 ):
-    user = db.query(User).filter(User.id == user_id).first()
+    user = db.query(User).filter(User.id == user_id, User.is_active.is_(True)).first()
     if not user:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -171,6 +194,9 @@ def update_user_assignment(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Enterprise Admin account cannot be reassigned via branch staff controls.",
         )
+
+    if request.full_name is not None and request.full_name.strip():
+        user.full_name = request.full_name.strip()
 
     if request.role is not None:
         canonical_role = normalize_role(request.role)
@@ -202,6 +228,20 @@ def update_user_assignment(
     return serialize_staff_user(user, store_name)
 
 
+@router.delete(
+    "/users/{user_id}",
+    status_code=status.HTTP_200_OK,
+    summary="Deactivate a staff user and remove them from branch group chats (admin only)",
+)
+def remove_staff_user(
+    user_id: int,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_roles("admin")),
+):
+    delete_staff_user(db, user_id)
+    return {"status": "deleted", "user_id": user_id}
+
+
 @router.get(
     "/master-catalog",
     response_model=List[MasterProductResponse],
@@ -229,6 +269,36 @@ def create_master_catalog_item(
 ):
     mp = create_master_product(db, request)
     return serialize_master_product(mp)
+
+
+@router.put(
+    "/master-catalog/{master_id}",
+    response_model=MasterProductResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Update a Global Master Catalog SKU and propagate core attributes to active branches (admin only)",
+)
+def update_master_catalog_item(
+    master_id: int,
+    request: UpdateMasterProductRequest,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_roles("admin")),
+):
+    mp = update_master_product(db, master_id, request)
+    return serialize_master_product(mp)
+
+
+@router.delete(
+    "/master-catalog/{master_id}",
+    status_code=status.HTTP_200_OK,
+    summary="Soft-delete a Global Master Catalog SKU (admin only)",
+)
+def delete_master_catalog_item(
+    master_id: int,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_roles("admin")),
+):
+    delete_master_product(db, master_id)
+    return {"status": "deleted", "master_product_id": master_id}
 
 
 @router.get(

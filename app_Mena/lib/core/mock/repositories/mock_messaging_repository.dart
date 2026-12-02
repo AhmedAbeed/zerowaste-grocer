@@ -18,22 +18,6 @@ class MockMessagingRepository implements MessagingRepository {
   }
 
   @override
-  Future<List<ChatContact>> getContacts({int? storeId}) {
-    return _dataSource.getContacts(
-      storeId: storeId,
-      user: currentUserReader?.call(),
-    );
-  }
-
-  @override
-  Future<ChatThread> getOrCreateDirectThread(String recipientUserId) {
-    return _dataSource.getOrCreateDirectThread(
-      recipientUserId,
-      user: currentUserReader?.call(),
-    );
-  }
-
-  @override
   Future<List<ChatMessage>> getMessages(int threadId) {
     return _dataSource.getMessages(
       threadId,
@@ -51,6 +35,18 @@ class MockMessagingRepository implements MessagingRepository {
       threadId,
       body: body,
       isCircular: isCircular,
+      user: currentUserReader?.call(),
+    );
+  }
+
+  @override
+  Future<List<ChatMessage>> postCircular({
+    required String body,
+    int? storeId,
+  }) {
+    return _dataSource.postCircular(
+      body: body,
+      storeId: storeId,
       user: currentUserReader?.call(),
     );
   }

@@ -32,6 +32,7 @@ def evaluate_store_spoilage_alerts(
         .join(Product, ProductBatch.product_id == Product.id)
         .filter(
             Product.store_id == store_id,
+            Product.is_active.is_(True),
             ProductBatch.remaining_quantity > 0,
             ProductBatch.expiration_date <= today + timedelta(days=2)
         )

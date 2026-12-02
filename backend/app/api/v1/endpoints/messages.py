@@ -1,10 +1,10 @@
 """
 app/api/v1/endpoints/messages.py
-Two-way internal messaging REST + optional WebSocket endpoints enforcing
-strict role-pair permissions and branch isolation.
+Multi-tier branch group messaging REST + optional WebSocket endpoints enforcing
+strict role-tier permissions and branch isolation.
 """
 from datetime import datetime
-from typing import List, Optional
+from typing import Dict, List, Optional
 from fastapi import (
     APIRouter,
     Depends,
@@ -19,25 +19,26 @@ from sqlalchemy.orm import Session
 from app.core.security import (
     get_current_user,
     normalize_role,
+    require_roles,
     verify_branch_access,
     verify_token,
 )
 from app.db.session import SessionLocal, get_db
-from app.models.models import ChatMessage, ChatParticipant, ChatThread, User
+from app.models.models import ChatMessage, ChatParticipant, ChatThread, Store
 from app.schemas.api_schemas import (
-    ChatContactResponse,
     ChatMessageResponse,
     ChatThreadResponse,
-    CreateDirectThreadRequest,
+    CircularBroadcastRequest,
     MarkThreadReadResponse,
     SendMessageRequest,
 )
 from app.services.messaging_service import (
-    MANAGERS_GROUP_KEY,
-    _get_or_create_direct_thread_internal,
-    can_pair_chat,
+    TIER_AUDITORS,
+    TIER_CLERKS,
+    TIER_MASTER,
+    VALID_GROUP_TIERS,
     ensure_default_threads_and_seed,
-    list_allowed_contacts,
+    is_user_eligible_for_thread,
     resolve_user_from_claims,
     serialize_message,
     serialize_thread,
@@ -47,12 +48,18 @@ from app.services.messaging_service import (
 
 router = APIRouter(prefix="/messages", tags=["messages"])
 
+_TIER_SORT_ORDER: Dict[str, int] = {
+    TIER_MASTER: 0,
+    TIER_CLERKS: 1,
+    TIER_AUDITORS: 2,
+}
+
 
 @router.get(
     "/threads",
     response_model=List[ChatThreadResponse],
     status_code=status.HTTP_200_OK,
-    summary="List chat threads accessible by the authenticated user",
+    summary="List authorized multi-tier branch group threads for the authenticated user",
 )
 def list_threads(
     store_id: Optional[int] = None,
@@ -66,110 +73,141 @@ def list_threads(
 
     ensure_default_threads_and_seed(db)
 
-    memberships = (
-        db.query(ChatParticipant)
+    query = db.query(ChatThread).filter(
+        ChatThread.thread_type == "GROUP",
+        ChatThread.group_tier.in_(VALID_GROUP_TIERS),
+    )
+    if store_id is not None:
+        query = query.filter(ChatThread.store_id == store_id)
+
+    threads = query.order_by(ChatThread.store_id.asc(), ChatThread.id.asc()).all()
+
+    participants_by_thread = {
+        p.thread_id: p
+        for p in db.query(ChatParticipant)
         .filter(ChatParticipant.user_id == actor.id)
         .all()
-    )
-    participant_by_thread = {m.thread_id: m for m in memberships}
-    if not participant_by_thread:
-        return []
+    }
 
-    threads = (
-        db.query(ChatThread)
-        .filter(ChatThread.id.in_(participant_by_thread.keys()))
-        .order_by(ChatThread.updated_at.desc(), ChatThread.id.asc())
-        .all()
-    )
-
+    seen_keys = set()
     results: List[ChatThreadResponse] = []
     for thread in threads:
-        if thread.thread_type == "GROUP" or thread.group_key == MANAGERS_GROUP_KEY:
-            if actor_role not in {"admin", "manager"}:
-                continue
-        elif thread.thread_type == "DIRECT":
-            if actor_role == "admin" and store_id is not None and thread.store_id != store_id:
-                continue
-            if actor_role != "admin" and thread.store_id is not None:
-                if store_id is not None and thread.store_id != store_id:
-                    continue
-        results.append(serialize_thread(db, thread, actor, participant_by_thread[thread.id]))
+        if not is_user_eligible_for_thread(actor, thread):
+            continue
+        dedup_key = thread.group_key or str(thread.id)
+        if dedup_key in seen_keys:
+            continue
+        seen_keys.add(dedup_key)
 
-    # Keep Managers Group pinned cleanly at the top when present, sorted by recent activity otherwise
-    results.sort(key=lambda t: t.last_message_at or "", reverse=True)
-    results.sort(key=lambda t: 0 if t.group_key == MANAGERS_GROUP_KEY else 1)
+        participant = participants_by_thread.get(thread.id)
+        if participant is None:
+            participant = ChatParticipant(
+                thread_id=thread.id,
+                user_id=actor.id,
+                last_read_at=None,
+            )
+            db.add(participant)
+            db.commit()
+            db.refresh(participant)
+
+        results.append(serialize_thread(db, thread, actor, participant))
+
+    results.sort(
+        key=lambda t: (
+            t.store_id or 0,
+            _TIER_SORT_ORDER.get(t.group_tier or "", 99),
+        )
+    )
     return results
 
 
-@router.get(
-    "/contacts",
-    response_model=List[ChatContactResponse],
-    status_code=status.HTTP_200_OK,
-    summary="List authorized 1-to-1 messaging contacts for the authenticated user",
-)
-def get_contacts(
-    store_id: Optional[int] = None,
-    db: Session = Depends(get_db),
-    current_user: dict = Depends(get_current_user),
-):
-    actor = resolve_user_from_claims(db, current_user)
-    ensure_default_threads_and_seed(db)
-    return list_allowed_contacts(db, current_user, actor, store_id=store_id)
-
-
 @router.post(
-    "/threads",
-    response_model=ChatThreadResponse,
+    "/circular",
+    response_model=List[ChatMessageResponse],
     status_code=status.HTTP_201_CREATED,
-    summary="Open or create an authorized 1-to-1 direct conversation",
+    summary="Post an Admin circular to all Branch Master Groups or a specific branch Master Group",
 )
-def create_or_get_direct_thread(
-    request: CreateDirectThreadRequest,
+async def post_master_circular(
+    request: CircularBroadcastRequest,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(require_roles("admin")),
 ):
+    body_clean = request.body.strip()
+    if not body_clean:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Circular message body cannot be empty.",
+        )
+
     actor = resolve_user_from_claims(db, current_user)
     ensure_default_threads_and_seed(db)
 
-    raw_target = str(request.recipient_user_id).strip()
-    target: Optional[User] = None
-    if raw_target.isdigit():
-        target = db.query(User).filter(User.id == int(raw_target)).first()
-    if target is None:
-        target = (
-            db.query(User)
-            .filter((User.email == raw_target) | (User.username == raw_target))
+    query = db.query(ChatThread).filter(
+        ChatThread.thread_type == "GROUP",
+        ChatThread.group_tier == TIER_MASTER,
+    )
+    if request.store_id is not None:
+        store = db.query(Store).filter(Store.id == request.store_id).first()
+        if store is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Store #{request.store_id} not found.",
+            )
+        query = query.filter(ChatThread.store_id == request.store_id)
+
+    target_threads = query.order_by(ChatThread.store_id.asc()).all()
+    now = datetime.utcnow()
+    created_msgs: List[ChatMessage] = []
+
+    for thread in target_threads:
+        participant = (
+            db.query(ChatParticipant)
+            .filter(
+                ChatParticipant.thread_id == thread.id,
+                ChatParticipant.user_id == actor.id,
+            )
             .first()
         )
-    if target is None or not target.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Recipient user '{request.recipient_user_id}' not found.",
+        if participant is None:
+            participant = ChatParticipant(
+                thread_id=thread.id,
+                user_id=actor.id,
+                last_read_at=now,
+            )
+            db.add(participant)
+        else:
+            participant.last_read_at = now
+
+        msg = ChatMessage(
+            thread_id=thread.id,
+            sender_user_id=actor.id,
+            body=body_clean,
+            is_circular=True,
+            created_at=now,
         )
+        db.add(msg)
+        thread.updated_at = now
+        created_msgs.append(msg)
 
-    allowed, store_id, err_detail = can_pair_chat(actor, target)
-    if not allowed:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=err_detail)
-
-    if normalize_role(actor.role) != "admin" and store_id is not None:
-        verify_branch_access(current_user, store_id)
-
-    thread = _get_or_create_direct_thread_internal(db, actor, target, store_id)
     db.commit()
-    db.refresh(thread)
-    participant = (
-        db.query(ChatParticipant)
-        .filter(ChatParticipant.thread_id == thread.id, ChatParticipant.user_id == actor.id)
-        .first()
-    )
-    return serialize_thread(db, thread, actor, participant)
+
+    responses: List[ChatMessageResponse] = []
+    for msg in created_msgs:
+        db.refresh(msg)
+        serialized = serialize_message(db, msg, actor)
+        ws_payload = serialized.model_dump()
+        ws_payload["is_mine"] = False
+        await ws_connection_manager.broadcast(msg.thread_id, ws_payload)
+        responses.append(serialized)
+
+    return responses
 
 
 @router.get(
     "/{thread_id}",
     response_model=List[ChatMessageResponse],
     status_code=status.HTTP_200_OK,
-    summary="Fetch chronological messages for an authorized chat thread",
+    summary="Fetch chronological messages for an authorized branch group thread",
 )
 def get_thread_messages(
     thread_id: int,
@@ -200,7 +238,7 @@ def get_thread_messages(
     "/{thread_id}/send",
     response_model=ChatMessageResponse,
     status_code=status.HTTP_201_CREATED,
-    summary="Send a message (or admin circular in Managers Group) to a chat thread",
+    summary="Send a message (or admin circular in a Branch Master Group) to an authorized thread",
 )
 async def send_thread_message(
     thread_id: int,
@@ -221,11 +259,11 @@ async def send_thread_message(
 
     actor_role = normalize_role(actor.role)
     if request.is_circular and (
-        actor_role != "admin" or thread.group_key != MANAGERS_GROUP_KEY
+        actor_role != "admin" or thread.group_tier != TIER_MASTER
     ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only Enterprise Admin can post circulars in the Managers Group.",
+            detail="Only Enterprise Admin can post circulars in Branch Master Groups.",
         )
 
     now = datetime.utcnow()
@@ -244,7 +282,7 @@ async def send_thread_message(
 
     serialized = serialize_message(db, msg, actor)
     ws_payload = serialized.model_dump()
-    ws_payload["is_mine"] = False  # Recipients evaluate sender_id vs their own user_id
+    ws_payload["is_mine"] = False
     await ws_connection_manager.broadcast(thread.id, ws_payload)
 
     return serialized

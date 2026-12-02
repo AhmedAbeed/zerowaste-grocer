@@ -10,7 +10,7 @@ from app.db.base import Base
 
 
 def ensure_group4_schema(target_engine: Engine) -> None:
-    """Creates any missing tables and adds Product.is_active if absent."""
+    """Creates any missing tables and adds schema upgrades idempotently without data loss."""
     Base.metadata.create_all(bind=target_engine)
     with target_engine.begin() as conn:
         cols = [
@@ -21,5 +21,31 @@ def ensure_group4_schema(target_engine: Engine) -> None:
             conn.execute(
                 text(
                     "ALTER TABLE products ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT 1"
+                )
+            )
+
+        thread_cols = [
+            row[1]
+            for row in conn.execute(text("PRAGMA table_info(chat_threads)")).fetchall()
+        ]
+        if thread_cols and "group_tier" not in thread_cols:
+            conn.execute(
+                text("ALTER TABLE chat_threads ADD COLUMN group_tier VARCHAR(20)")
+            )
+        if thread_cols:
+            conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_chat_threads_group_tier ON chat_threads (group_tier)"
+                )
+            )
+
+        mp_cols = [
+            row[1]
+            for row in conn.execute(text("PRAGMA table_info(master_products)")).fetchall()
+        ]
+        if mp_cols and "is_active" not in mp_cols:
+            conn.execute(
+                text(
+                    "ALTER TABLE master_products ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT 1"
                 )
             )

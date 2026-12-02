@@ -10,19 +10,6 @@ class MessagingMockDataSource {
     return _db.getChatThreads(storeId: storeId, user: user);
   }
 
-  Future<List<ChatContact>> getContacts({int? storeId, AppUser? user}) async {
-    await Future.delayed(const Duration(milliseconds: 40));
-    return _db.getChatContacts(storeId: storeId, user: user);
-  }
-
-  Future<ChatThread> getOrCreateDirectThread(
-    String recipientUserId, {
-    AppUser? user,
-  }) async {
-    await Future.delayed(const Duration(milliseconds: 40));
-    return _db.getOrCreateDirectThread(recipientUserId, user: user);
-  }
-
   Future<List<ChatMessage>> getMessages(int threadId, {AppUser? user}) async {
     await Future.delayed(const Duration(milliseconds: 40));
     return _db.getThreadMessages(threadId, user: user);
@@ -41,6 +28,15 @@ class MessagingMockDataSource {
       isCircular: isCircular,
       user: user,
     );
+  }
+
+  Future<List<ChatMessage>> postCircular({
+    required String body,
+    int? storeId,
+    AppUser? user,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 40));
+    return _db.postCircular(body: body, storeId: storeId, user: user);
   }
 
   Future<void> markThreadRead(int threadId, {AppUser? user}) async {

@@ -6,12 +6,10 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/config/app_config.dart';
 import '../../../../core/theme/app_colors.dart';
-import '../../../auth/domain/models/app_user.dart';
-import '../../../auth/presentation/auth_providers.dart';
 import '../../domain/models/chat_models.dart';
 import '../messaging_providers.dart';
 
-/// Displays active Managers Group & 1-to-1 direct messaging threads for the current user.
+/// Displays strictly scoped Multi-Tier Branch Group chats for the signed-in user.
 class InboxScreen extends ConsumerStatefulWidget {
   const InboxScreen({super.key});
 
@@ -44,52 +42,20 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
     super.dispose();
   }
 
-  Future<void> _openNewChatPicker() async {
-    ref.invalidate(chatContactsProvider);
-    final selectedContact = await showModalBottomSheet<ChatContact>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (sheetCtx) => const _ContactsPickerSheet(),
-    );
-    if (selectedContact == null || !mounted) return;
-
-    try {
-      final thread = await ref
-          .read(chatThreadsProvider.notifier)
-          .startDirectChat(selectedContact.userId);
-      if (mounted) {
-        context.push('/messages/${thread.id}');
-      }
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Could not open chat: $e'),
-          backgroundColor: AppColors.critical,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final threadsAsync = ref.watch(chatThreadsProvider);
-    final user = ref.watch(currentUserProvider);
-    final canSeeGroup = user?.role == UserRole.systemAdmin ||
-        user?.role == UserRole.storeManager;
 
     return Scaffold(
       appBar: AppBar(
         title: const Text(
-          'Messages & Inbox',
+          'Branch Group Channels',
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh_rounded),
-            tooltip: 'Refresh Inbox',
+            tooltip: 'Refresh Channels',
             onPressed: () => ref.read(chatThreadsProvider.notifier).refresh(),
           ),
         ],
@@ -105,14 +71,14 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
                 children: [
                   const SizedBox(height: 80),
                   Icon(
-                    Icons.forum_outlined,
+                    Icons.groups_outlined,
                     size: 64,
                     color: context.textSecondaryColor.withValues(alpha: 0.6),
                   ),
                   const SizedBox(height: 12),
                   Center(
                     child: Text(
-                      'No Conversations Yet',
+                      'No Branch Channels Available',
                       style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.bold,
@@ -123,9 +89,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
                   const SizedBox(height: 6),
                   Center(
                     child: Text(
-                      canSeeGroup
-                          ? 'Start a 1-to-1 chat with your branch team or leadership.'
-                          : 'Tap New Chat below to message your Store Manager.',
+                      'Your branch group channels will appear automatically once a branch is assigned.',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: context.textSecondaryColor),
                     ),
@@ -136,12 +100,12 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
 
             return ListView.separated(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
               itemCount: threads.length,
               separatorBuilder: (_, _) => const SizedBox(height: 10),
               itemBuilder: (context, index) {
                 final thread = threads[index];
-                return _ThreadTile(
+                return _GroupThreadTile(
                   thread: thread,
                   onTap: () => context.push('/messages/${thread.id}'),
                 );
@@ -156,7 +120,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
               const SizedBox(height: 80),
               Center(
                 child: Text(
-                  'Failed to load messages: $e',
+                  'Failed to load branch channels: $e',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: context.criticalColor),
                 ),
@@ -174,22 +138,12 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
           ),
         ),
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _openNewChatPicker,
-        backgroundColor: AppColors.forestGreen,
-        foregroundColor: Colors.white,
-        icon: const Icon(Icons.add_comment_rounded),
-        label: const Text(
-          'New Chat',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-      ),
     );
   }
 }
 
-class _ThreadTile extends StatelessWidget {
-  const _ThreadTile({
+class _GroupThreadTile extends StatelessWidget {
+  const _GroupThreadTile({
     required this.thread,
     required this.onTap,
   });
@@ -197,25 +151,49 @@ class _ThreadTile extends StatelessWidget {
   final ChatThread thread;
   final VoidCallback onTap;
 
+  IconData _tierIcon(ChatGroupTier tier) {
+    switch (tier) {
+      case ChatGroupTier.master:
+        return Icons.hub_rounded;
+      case ChatGroupTier.clerks:
+        return Icons.local_shipping_outlined;
+      case ChatGroupTier.auditors:
+        return Icons.fact_check_outlined;
+    }
+  }
+
+  Color _tierColor(BuildContext context, ChatGroupTier tier) {
+    switch (tier) {
+      case ChatGroupTier.master:
+        return context.primaryBrand;
+      case ChatGroupTier.clerks:
+        return AppColors.mint;
+      case ChatGroupTier.auditors:
+        return const Color(0xFF0288D1);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final isGroup = thread.isManagersGroup;
+    final tier = thread.resolvedTier;
+    final tierColor = _tierColor(context, tier);
+    final isMaster = tier == ChatGroupTier.master;
     final hasUnread = thread.unreadCount > 0;
     final preview = thread.lastMessage != null && thread.lastMessage!.isNotEmpty
-        ? (thread.lastMessageSender != null && isGroup
+        ? (thread.lastMessageSender != null
             ? '${thread.lastMessageSender}: ${thread.lastMessage}'
             : thread.lastMessage!)
         : 'No messages yet';
 
     return Card(
-      elevation: isGroup ? 2 : 1,
+      elevation: isMaster ? 2 : 1,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
         side: BorderSide(
-          color: isGroup
-              ? context.primaryBrand.withValues(alpha: 0.45)
+          color: isMaster
+              ? tierColor.withValues(alpha: 0.45)
               : context.cardBorderColor,
-          width: isGroup ? 1.4 : 1.0,
+          width: isMaster ? 1.4 : 1.0,
         ),
       ),
       child: InkWell(
@@ -227,13 +205,11 @@ class _ThreadTile extends StatelessWidget {
             children: [
               CircleAvatar(
                 radius: 24,
-                backgroundColor: isGroup
-                    ? context.primaryBrand.withValues(alpha: 0.16)
-                    : AppColors.mint.withValues(alpha: 0.14),
+                backgroundColor: tierColor.withValues(alpha: 0.14),
                 child: Icon(
-                  isGroup ? Icons.groups_rounded : Icons.person_rounded,
-                  color: context.primaryBrand,
-                  size: 26,
+                  _tierIcon(tier),
+                  color: tierColor,
+                  size: 24,
                 ),
               ),
               const SizedBox(width: 12),
@@ -270,15 +246,40 @@ class _ThreadTile extends StatelessWidget {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      thread.subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: context.textSecondaryColor,
-                      ),
+                    const SizedBox(height: 3),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: tierColor.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                          child: Text(
+                            thread.tierLabel.toUpperCase(),
+                            style: TextStyle(
+                              fontSize: 9,
+                              fontWeight: FontWeight.bold,
+                              color: tierColor,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            thread.subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: context.textSecondaryColor,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 6),
                     Row(
@@ -349,102 +350,6 @@ class _ThreadTile extends StatelessWidget {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ContactsPickerSheet extends ConsumerWidget {
-  const _ContactsPickerSheet();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final contactsAsync = ref.watch(chatContactsProvider);
-
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.people_alt_outlined, color: context.primaryBrand),
-                const SizedBox(width: 8),
-                Text(
-                  'Start Direct Conversation',
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.bold,
-                    color: context.textColor,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Contacts are scoped to your role & authorized branch.',
-              style: TextStyle(fontSize: 12, color: context.textSecondaryColor),
-            ),
-            const SizedBox(height: 12),
-            contactsAsync.when(
-              data: (contacts) {
-                if (contacts.isEmpty) {
-                  return const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 24),
-                    child: Center(
-                      child: Text('No authorized direct contacts available.'),
-                    ),
-                  );
-                }
-                return ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 340),
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: contacts.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
-                    itemBuilder: (context, idx) {
-                      final contact = contacts[idx];
-                      return ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor:
-                              context.primaryBrand.withValues(alpha: 0.14),
-                          child: Icon(
-                            Icons.person_outline_rounded,
-                            color: context.primaryBrand,
-                          ),
-                        ),
-                        title: Text(
-                          contact.name,
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        subtitle: Text(
-                          contact.storeName != null
-                              ? '${contact.roleLabel} • ${contact.storeName}'
-                              : contact.roleLabel,
-                        ),
-                        trailing: const Icon(Icons.chevron_right_rounded),
-                        onTap: () => Navigator.of(context).pop(contact),
-                      );
-                    },
-                  ),
-                );
-              },
-              loading: () => const Padding(
-                padding: EdgeInsets.symmetric(vertical: 28),
-                child: Center(child: CircularProgressIndicator()),
-              ),
-              error: (e, _) => Padding(
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                child: Text(
-                  'Unable to load contacts: $e',
-                  style: TextStyle(color: context.criticalColor),
-                ),
-              ),
-            ),
-          ],
         ),
       ),
     );

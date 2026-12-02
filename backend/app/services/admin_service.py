@@ -32,11 +32,17 @@ from app.schemas.api_schemas import (
     BranchDetailResponse,
     BranchManagerInfo,
     CreateMasterProductRequest,
+    CreateStaffUserRequest,
+    CustomStaffCreateItem,
     GeneratedCredentialResponse,
     MasterProductResponse,
     StaffUserResponse,
+    UpdateMasterProductRequest,
 )
-from app.services.messaging_service import MANAGERS_GROUP_KEY, _ensure_managers_group
+from app.services.messaging_service import (
+    ensure_branch_groups_for_store,
+    sync_user_branch_group_memberships,
+)
 
 DEFAULT_SEEDED_PASSWORD = "password123"
 
@@ -60,11 +66,16 @@ def _canonical_sku(sku: str) -> str:
 def ensure_master_catalog_seeded(db: Session) -> List[MasterProduct]:
     """
     Idempotently seeds master_products from the existing unique canonical catalog SKUs
-    if master_products is currently empty.
+    if master_products is completely empty, then returns active master products.
     """
-    existing = db.query(MasterProduct).order_by(MasterProduct.id.asc()).all()
-    if existing:
-        return existing
+    total_count = db.query(MasterProduct).count()
+    if total_count > 0:
+        return (
+            db.query(MasterProduct)
+            .filter(MasterProduct.is_active.is_(True))
+            .order_by(MasterProduct.id.asc())
+            .all()
+        )
 
     seen_skus = set()
     seeded: List[MasterProduct] = []
@@ -83,6 +94,7 @@ def ensure_master_catalog_seeded(db: Session) -> List[MasterProduct]:
             shelf_life_days=p.shelf_life_days,
             safety_stock=p.safety_stock,
             is_perishable=p.is_perishable,
+            is_active=True,
         )
         db.add(mp)
         seeded.append(mp)
@@ -115,10 +127,11 @@ def auto_seed_branch_staff(
     db: Session,
     store: Store,
     existing_manager: Optional[User] = None,
+    custom_staff: Optional[List[CustomStaffCreateItem]] = None,
 ) -> List[GeneratedCredentialResponse]:
     """
     Automatically provisions Manager, Auditor, and Clerk default accounts
-    for a newly created branch with default password 'password123'.
+    for a newly created branch (with optional additional custom staff accounts).
     """
     roles_to_create = ["auditor", "clerk"] if existing_manager else ["manager", "auditor", "clerk"]
     credentials: List[GeneratedCredentialResponse] = []
@@ -148,8 +161,30 @@ def auto_seed_branch_staff(
             )
         )
 
-    # Sync Managers Group membership cleanly so the new branch manager can chat immediately
-    _ensure_managers_group(db)
+    for custom in (custom_staff or []):
+        created = create_staff_user(
+            db,
+            CreateStaffUserRequest(
+                full_name=custom.full_name,
+                email=custom.email,
+                password=custom.password,
+                role=custom.role,
+                store_id=store.id,
+            ),
+            commit=False,
+        )
+        credentials.append(
+            GeneratedCredentialResponse(
+                role=normalize_role(created.role),
+                username=created.username,
+                email=created.email,
+                default_password=custom.password,
+                full_name=created.full_name,
+            )
+        )
+
+    # Sync multi-tier branch group threads cleanly so new staff can message immediately
+    ensure_branch_groups_for_store(db, store)
     return credentials
 
 
@@ -275,20 +310,94 @@ def serialize_staff_user(user: User, store_name: Optional[str]) -> StaffUserResp
 
 
 def sync_user_managers_group_membership(db: Session, user: User) -> None:
-    group = db.query(ChatThread).filter(ChatThread.group_key == MANAGERS_GROUP_KEY).first()
-    if not group:
-        return
-    canonical = normalize_role(user.role)
-    existing = (
-        db.query(ChatParticipant)
-        .filter(ChatParticipant.thread_id == group.id, ChatParticipant.user_id == user.id)
+    """Backward-compatible wrapper that syncs multi-tier branch group memberships."""
+    sync_user_branch_group_memberships(db, user)
+
+
+def _unique_username_from_email(db: Session, email_clean: str) -> str:
+    raw_prefix = re.sub(r"[^a-zA-Z0-9_]", "_", email_clean.split("@")[0]).strip("_") or "staff"
+    candidate = raw_prefix[:45]
+    suffix = 1
+    while db.query(User).filter(User.username == candidate).first() is not None:
+        candidate = f"{raw_prefix[:40]}_{suffix}"
+        suffix += 1
+    return candidate
+
+
+def create_staff_user(
+    db: Session,
+    request: CreateStaffUserRequest,
+    commit: bool = True,
+) -> User:
+    store = db.query(Store).filter(Store.id == request.store_id).first()
+    if not store:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Target branch #{request.store_id} not found.",
+        )
+
+    canonical_role = normalize_role(request.role)
+    if canonical_role not in {"manager", "auditor", "clerk"}:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Allowed staff roles are: manager, auditor, clerk.",
+        )
+
+    email_clean = request.email.strip().lower()
+    name_clean = request.full_name.strip()
+    if not email_clean or not name_clean:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Full name and email cannot be empty.",
+        )
+
+    existing_email = (
+        db.query(User).filter(func.lower(User.email) == email_clean).first()
+    )
+    if existing_email is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Email '{email_clean}' is already registered.",
+        )
+
+    username = _unique_username_from_email(db, email_clean)
+    user = User(
+        username=username,
+        email=email_clean,
+        hashed_password=get_password_hash(request.password),
+        full_name=name_clean,
+        role=canonical_role,
+        store_id=store.id,
+        is_active=True,
+    )
+    db.add(user)
+    db.flush()
+    sync_user_branch_group_memberships(db, user)
+    if commit:
+        db.commit()
+        db.refresh(user)
+    return user
+
+
+def delete_staff_user(db: Session, user_id: int) -> None:
+    user = (
+        db.query(User)
+        .filter(User.id == user_id, User.is_active.is_(True))
         .first()
     )
-    if canonical in {"admin", "manager"}:
-        if existing is None:
-            db.add(ChatParticipant(thread_id=group.id, user_id=user.id, last_read_at=None))
-    elif existing is not None:
-        db.delete(existing)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"User #{user_id} not found.",
+        )
+    if normalize_role(user.role) == "admin":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Enterprise Admin account cannot be deleted.",
+        )
+    user.is_active = False
+    sync_user_branch_group_memberships(db, user)
+    db.commit()
 
 
 def serialize_master_product(mp: MasterProduct) -> MasterProductResponse:
@@ -303,6 +412,7 @@ def serialize_master_product(mp: MasterProduct) -> MasterProductResponse:
         shelf_life_days=mp.shelf_life_days,
         safety_stock=mp.safety_stock,
         is_perishable=mp.is_perishable,
+        is_active=mp.is_active,
     )
 
 
@@ -319,18 +429,30 @@ def create_master_product(
             detail="Product SKU and name cannot be empty.",
         )
 
+    cat = _resolve_category(db, request.category)
     existing = (
         db.query(MasterProduct)
         .filter(func.upper(MasterProduct.sku) == sku_clean)
         .first()
     )
     if existing:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"SKU '{sku_clean}' already exists in the Global Master Catalog.",
-        )
+        if existing.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"SKU '{sku_clean}' already exists in the Global Master Catalog.",
+            )
+        # Reactivate soft-deleted master SKU cleanly
+        existing.name = name_clean
+        existing.category_id = cat.id
+        existing.unit_cost = request.unit_cost
+        existing.unit_price = request.unit_price
+        existing.shelf_life_days = request.shelf_life_days
+        existing.safety_stock = request.safety_stock
+        existing.is_active = True
+        db.commit()
+        db.refresh(existing)
+        return existing
 
-    cat = _resolve_category(db, request.category)
     mp = MasterProduct(
         sku=sku_clean,
         name=name_clean,
@@ -340,11 +462,113 @@ def create_master_product(
         shelf_life_days=request.shelf_life_days,
         safety_stock=request.safety_stock,
         is_perishable=True,
+        is_active=True,
     )
     db.add(mp)
     db.commit()
     db.refresh(mp)
     return mp
+
+
+def update_master_product(
+    db: Session,
+    master_id: int,
+    request: UpdateMasterProductRequest,
+) -> MasterProduct:
+    ensure_master_catalog_seeded(db)
+    mp = (
+        db.query(MasterProduct)
+        .filter(MasterProduct.id == master_id, MasterProduct.is_active.is_(True))
+        .first()
+    )
+    if not mp:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Master product #{master_id} not found.",
+        )
+
+    sku_clean = request.sku.strip().upper()
+    name_clean = request.name.strip()
+    if not sku_clean or not name_clean:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Product SKU and name cannot be empty.",
+        )
+
+    conflict = (
+        db.query(MasterProduct)
+        .filter(
+            MasterProduct.id != master_id,
+            func.upper(MasterProduct.sku) == sku_clean,
+        )
+        .first()
+    )
+    if conflict:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"SKU '{sku_clean}' is already used by another Master Catalog product.",
+        )
+
+    cat = _resolve_category(db, request.category)
+    old_canonical_sku = _canonical_sku(mp.sku)
+    new_canonical_sku = _canonical_sku(sku_clean)
+
+    mp.sku = sku_clean
+    mp.name = name_clean
+    mp.category_id = cat.id
+    mp.unit_cost = request.unit_cost
+    mp.unit_price = request.unit_price
+    mp.shelf_life_days = request.shelf_life_days
+    mp.safety_stock = request.safety_stock
+
+    # Propagate core attributes (name, sku, category, unit_cost) to active branch products
+    # while intentionally preserving each branch's selling unit_price and batch stock levels.
+    active_branch_products = (
+        db.query(Product).filter(Product.is_active.is_(True)).all()
+    )
+    for bp in active_branch_products:
+        if _canonical_sku(bp.sku) != old_canonical_sku:
+            continue
+        bp.name = name_clean
+        bp.category_id = cat.id
+        bp.unit_cost = request.unit_cost
+        if new_canonical_sku != old_canonical_sku:
+            suffix = f"-S{bp.store_id}"
+            target_sku = (
+                f"{new_canonical_sku}{suffix}"
+                if bp.sku.strip().upper().endswith(suffix)
+                else new_canonical_sku
+            )
+            sku_taken = (
+                db.query(Product)
+                .filter(
+                    Product.store_id == bp.store_id,
+                    Product.id != bp.id,
+                    func.upper(Product.sku) == target_sku,
+                )
+                .first()
+            )
+            if sku_taken is None:
+                bp.sku = target_sku
+
+    db.commit()
+    db.refresh(mp)
+    return mp
+
+
+def delete_master_product(db: Session, master_id: int) -> None:
+    mp = (
+        db.query(MasterProduct)
+        .filter(MasterProduct.id == master_id, MasterProduct.is_active.is_(True))
+        .first()
+    )
+    if not mp:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Master product #{master_id} not found.",
+        )
+    mp.is_active = False
+    db.commit()
 
 
 def get_branch_catalog_overview(db: Session, store: Store) -> BranchCatalogOverviewResponse:
@@ -375,7 +599,12 @@ def get_branch_catalog_overview(db: Session, store: Store) -> BranchCatalogOverv
             )
         )
 
-    all_masters = db.query(MasterProduct).order_by(MasterProduct.id.asc()).all()
+    all_masters = (
+        db.query(MasterProduct)
+        .filter(MasterProduct.is_active.is_(True))
+        .order_by(MasterProduct.id.asc())
+        .all()
+    )
     available = [
         serialize_master_product(mp)
         for mp in all_masters
@@ -396,7 +625,14 @@ def add_master_product_to_branch(
     master_product_id: int,
 ) -> BranchCatalogItemResponse:
     ensure_master_catalog_seeded(db)
-    mp = db.query(MasterProduct).filter(MasterProduct.id == master_product_id).first()
+    mp = (
+        db.query(MasterProduct)
+        .filter(
+            MasterProduct.id == master_product_id,
+            MasterProduct.is_active.is_(True),
+        )
+        .first()
+    )
     if not mp:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

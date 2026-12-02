@@ -16,14 +16,6 @@ class RemoteMessagingRepository implements MessagingRepository {
       guardApiCall(() => _dataSource.getThreads(storeId: storeId));
 
   @override
-  Future<List<ChatContact>> getContacts({int? storeId}) =>
-      guardApiCall(() => _dataSource.getContacts(storeId: storeId));
-
-  @override
-  Future<ChatThread> getOrCreateDirectThread(String recipientUserId) =>
-      guardApiCall(() => _dataSource.getOrCreateDirectThread(recipientUserId));
-
-  @override
   Future<List<ChatMessage>> getMessages(int threadId) =>
       guardApiCall(() => _dataSource.getMessages(threadId));
 
@@ -35,6 +27,15 @@ class RemoteMessagingRepository implements MessagingRepository {
   }) =>
       guardApiCall(
         () => _dataSource.sendMessage(threadId, body: body, isCircular: isCircular),
+      );
+
+  @override
+  Future<List<ChatMessage>> postCircular({
+    required String body,
+    int? storeId,
+  }) =>
+      guardApiCall(
+        () => _dataSource.postCircular(body: body, storeId: storeId),
       );
 
   @override

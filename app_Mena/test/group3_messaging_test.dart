@@ -36,6 +36,15 @@ void main() {
     assignedStores: [1],
   );
 
+  const auditor1 = AppUser(
+    id: 'USR-102',
+    name: 'Metro Downtown Auditor',
+    role: UserRole.inventoryAuditor,
+    token: 'aud1_tok',
+    storeId: 1,
+    assignedStores: [1],
+  );
+
   const clerk1 = AppUser(
     id: 'USR-103',
     name: 'Metro Downtown Clerk',
@@ -50,8 +59,10 @@ void main() {
     MockDatabase.instance.clearCurrentUser();
   });
 
-  group('Group 3: Two-Way Messaging, Managers Group & RBAC', () {
-    testWidgets('Store Manager sees Managers Group and DMs, Clerk is excluded from Managers Group', (tester) async {
+  group('Phase 1 / Group 3: Multi-Tier Branch Group Messaging & RBAC', () {
+    testWidgets(
+        'Store Manager sees all 3 branch groups and NO 1-to-1 New Chat FAB',
+        (tester) async {
       tester.view.physicalSize = const Size(1200, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -70,7 +81,6 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // AppBar Broadcast icon replaced with Messages button
       expect(find.byTooltip('Broadcasts'), findsNothing);
       expect(find.byTooltip('Messages'), findsOneWidget);
 
@@ -78,12 +88,25 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(InboxScreen), findsOneWidget);
-      expect(find.text('Managers Group'), findsOneWidget);
-      expect(find.text('Enterprise Admin'), findsOneWidget);
-      expect(find.text('Metro Downtown Clerk'), findsOneWidget);
+      expect(find.text('New Chat'), findsNothing);
+      expect(find.byIcon(Icons.add_comment_rounded), findsNothing);
+      expect(
+        find.text('Metro Downtown Branch — Master Group'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Metro Downtown Branch — Clerks Group'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Metro Downtown Branch — Auditors Group'),
+        findsOneWidget,
+      );
     });
 
-    testWidgets('Clerk accesses Inbox, chats 1-to-1 with Manager, and receives simulated mock reply', (tester) async {
+    testWidgets(
+        'Clerk sees Clerks Group + Master Group only (not Auditors Group) and receives group reply',
+        (tester) async {
       tester.view.physicalSize = const Size(1200, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -105,21 +128,22 @@ void main() {
       await tester.tap(find.byTooltip('Messages'));
       await tester.pumpAndSettle();
 
-      // Clerk must NOT see Managers Group or Enterprise Admin in Inbox
-      expect(find.text('Managers Group'), findsNothing);
-      expect(find.text('Enterprise Admin'), findsNothing);
-      expect(find.text('Metro Downtown Manager'), findsOneWidget);
+      expect(find.text('New Chat'), findsNothing);
+      expect(
+        find.text('Metro Downtown Branch — Master Group'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Metro Downtown Branch — Clerks Group'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Metro Downtown Branch — Auditors Group'),
+        findsNothing,
+      );
 
-      // Verify New Chat contact picker only lists Store #1 Manager
-      await tester.tap(find.text('New Chat'));
-      await tester.pumpAndSettle();
-      expect(find.text('Start Direct Conversation'), findsOneWidget);
-      expect(find.text('Metro Downtown Manager'), findsWidgets);
-      expect(find.text('Enterprise Admin'), findsNothing);
-      expect(find.text('Suburban Supercenter Manager'), findsNothing);
-
-      // Tap Store #1 Manager contact to open 1-to-1 chat
-      await tester.tap(find.text('Metro Downtown Manager').last);
+      // Open Clerks Group and send message
+      await tester.tap(find.text('Metro Downtown Branch — Clerks Group'));
       await tester.pumpAndSettle();
 
       expect(find.byType(ChatThreadScreen), findsOneWidget);
@@ -137,17 +161,54 @@ void main() {
         findsOneWidget,
       );
 
-      // Wait for simulated incoming reply from Manager in mock mode
+      // Wait for simulated group teammate reply in mock mode
       await tester.pump(const Duration(milliseconds: 900));
       await tester.pumpAndSettle();
 
+      expect(find.textContaining('Got it, thanks!'), findsOneWidget);
+    });
+
+    testWidgets(
+        'Auditor sees Auditors Group + Master Group only (excluded from Clerks Group)',
+        (tester) async {
+      tester.view.physicalSize = const Size(1200, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appConfigProvider.overrideWithValue(AppConfig(useMockData: true)),
+            currentUserProvider.overrideWith((ref) => auditor1),
+          ],
+          child: const ZeroWasteGrocerApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Messages'));
+      await tester.pumpAndSettle();
+
       expect(
-        find.textContaining('Got it, thanks!'),
+        find.text('Metro Downtown Branch — Master Group'),
         findsOneWidget,
+      );
+      expect(
+        find.text('Metro Downtown Branch — Auditors Group'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Metro Downtown Branch — Clerks Group'),
+        findsNothing,
       );
     });
 
-    testWidgets('Enterprise Admin posts Managers Circular from Branches screen into Managers Group', (tester) async {
+    testWidgets(
+        'Enterprise Admin posts company-wide circular from Branches screen into all Branch Master Groups',
+        (tester) async {
       tester.view.physicalSize = const Size(1200, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -169,8 +230,10 @@ void main() {
       await tester.tap(find.text('Stores'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byTooltip('Post Managers Circular'));
+      await tester.tap(find.byTooltip('Post Branch Circular'));
       await tester.pumpAndSettle();
+
+      expect(find.text('All Branches (Company-Wide)'), findsOneWidget);
 
       await tester.enterText(
         find.byType(TextFormField).first,
@@ -179,12 +242,29 @@ void main() {
       await tester.tap(find.widgetWithText(ElevatedButton, 'Post Circular'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Circular posted to Managers Group!'), findsOneWidget);
+      expect(
+        find.text('Circular posted to all Branch Master Groups!'),
+        findsOneWidget,
+      );
 
       await tester.tap(find.byTooltip('Messages'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Managers Group'));
+      // Admin sees Master Groups across branches (and zero Clerks/Auditors groups)
+      expect(
+        find.text('Metro Downtown Branch — Master Group'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Suburban Supercenter — Master Group'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Metro Downtown Branch — Clerks Group'),
+        findsNothing,
+      );
+
+      await tester.tap(find.text('Metro Downtown Branch — Master Group'));
       await tester.pumpAndSettle();
 
       expect(
@@ -194,26 +274,52 @@ void main() {
       expect(find.text('OFFICIAL CIRCULAR'), findsWidgets);
     });
 
-    test('MockDatabase & RemoteMessagingRepository strictly enforce 403 messaging RBAC', () async {
+    test(
+        'MockDatabase & RemoteMessagingRepository strictly enforce multi-tier RBAC and 403',
+        () async {
       final db = MockDatabase.instance;
 
-      // Clerk cannot open Managers Group, DM Admin, or DM Store #2 Manager
+      final mgrThreads = db.getChatThreads(storeId: 1, user: manager1);
+      expect(mgrThreads.length, 3);
       expect(
-        () => db.getThreadMessages(1, user: clerk1),
+        mgrThreads.map((t) => t.resolvedTier).toSet(),
+        {ChatGroupTier.master, ChatGroupTier.clerks, ChatGroupTier.auditors},
+      );
+
+      final clkThreads = db.getChatThreads(storeId: 1, user: clerk1);
+      expect(clkThreads.length, 2);
+      expect(
+        clkThreads.map((t) => t.resolvedTier).toSet(),
+        {ChatGroupTier.master, ChatGroupTier.clerks},
+      );
+
+      final audThreads = db.getChatThreads(storeId: 1, user: auditor1);
+      expect(audThreads.length, 2);
+      expect(
+        audThreads.map((t) => t.resolvedTier).toSet(),
+        {ChatGroupTier.master, ChatGroupTier.auditors},
+      );
+
+      final clerksThreadId =
+          mgrThreads.firstWhere((t) => t.isClerksGroup).id;
+      final auditorsThreadId =
+          mgrThreads.firstWhere((t) => t.isAuditorsGroup).id;
+      final masterThreadId =
+          mgrThreads.firstWhere((t) => t.isMasterGroup).id;
+
+      // Clerk cannot open Auditors Group; Auditor cannot open Clerks Group
+      expect(
+        () => db.getThreadMessages(auditorsThreadId, user: clerk1),
         throwsA(isA<BranchForbiddenException>()),
       );
       expect(
-        () => db.getOrCreateDirectThread('USR-000', user: clerk1),
+        () => db.getThreadMessages(clerksThreadId, user: auditor1),
         throwsA(isA<BranchForbiddenException>()),
       );
-      expect(
-        () => db.getOrCreateDirectThread('USR-201', user: clerk1),
-        throwsA(isA<BranchForbiddenException>()),
-      );
-      // Store Manager cannot spoof circular flag in Managers Group
+      // Store Manager cannot spoof circular flag in Master Group
       expect(
         () => db.sendChatMessage(
-          1,
+          masterThreadId,
           body: 'Unauthorized circular',
           isCircular: true,
           user: manager1,
@@ -231,22 +337,15 @@ void main() {
       final repo = RemoteMessagingRepository(dio: dio);
 
       final threads = await repo.getThreads(storeId: 1);
-      expect(threads.length, 1);
-      expect(threads.first.type, ChatThreadType.direct);
+      expect(threads.length, 2);
+      expect(threads.every((t) => t.type == ChatThreadType.group), isTrue);
 
-      final contacts = await repo.getContacts(storeId: 1);
-      expect(contacts.single.role, 'manager');
-
-      final sent = await repo.sendMessage(2, body: 'Hello Manager');
-      expect(sent.body, 'Hello Manager');
+      final sent = await repo.sendMessage(2, body: 'Hello Clerks Group');
+      expect(sent.body, 'Hello Clerks Group');
       expect(sent.isMine, isTrue);
 
       await expectLater(
-        () => repo.getMessages(1),
-        throwsA(isA<BranchForbiddenException>()),
-      );
-      await expectLater(
-        () => repo.getOrCreateDirectThread('USR-000'),
+        () => repo.getMessages(3),
         throwsA(isA<BranchForbiddenException>()),
       );
     });
@@ -267,9 +366,9 @@ class _FakeMessagingAdapter implements HttpClientAdapter {
     final bodyStr = options.data is Map ? jsonEncode(options.data) : '{}';
     final bodyMap = jsonDecode(bodyStr) as Map<String, dynamic>;
 
-    if (path.endsWith('/messages/1') || bodyMap['recipient_user_id'] == 'USR-000') {
+    if (path.endsWith('/messages/3')) {
       return ResponseBody.fromString(
-        jsonEncode({'detail': 'Access denied: unauthorized messaging target.'}),
+        jsonEncode({'detail': 'Access denied: unauthorized branch group.'}),
         403,
         headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
       );
@@ -279,11 +378,28 @@ class _FakeMessagingAdapter implements HttpClientAdapter {
       return ResponseBody.fromString(
         jsonEncode([
           {
+            'id': 1,
+            'thread_type': 'GROUP',
+            'group_key': 'branch_1_master',
+            'group_tier': 'MASTER',
+            'title': 'Metro Downtown Branch — Master Group',
+            'subtitle': 'Metro Downtown Branch • Admin, Manager, Clerks & Auditors',
+            'store_id': 1,
+            'store_name': 'Metro Downtown Branch',
+            'unread_count': 0,
+            'last_message': 'Circular: Welcome',
+            'last_message_sender': 'Enterprise Admin',
+            'last_message_at': '2026-11-29T11:00:00',
+            'last_message_is_circular': true,
+            'participants': [],
+          },
+          {
             'id': 2,
-            'thread_type': 'DIRECT',
-            'group_key': null,
-            'title': 'Metro Downtown Manager',
-            'subtitle': 'Manager • Metro Downtown Branch',
+            'thread_type': 'GROUP',
+            'group_key': 'branch_1_clerks',
+            'group_tier': 'CLERKS',
+            'title': 'Metro Downtown Branch — Clerks Group',
+            'subtitle': 'Metro Downtown Branch • Store Manager & Clerks',
             'store_id': 1,
             'store_name': 'Metro Downtown Branch',
             'unread_count': 1,
@@ -292,24 +408,7 @@ class _FakeMessagingAdapter implements HttpClientAdapter {
             'last_message_at': '2026-11-29T12:00:00',
             'last_message_is_circular': false,
             'participants': [],
-          }
-        ]),
-        200,
-        headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
-      );
-    }
-
-    if (path.endsWith('/messages/contacts')) {
-      return ResponseBody.fromString(
-        jsonEncode([
-          {
-            'user_id': '101',
-            'name': 'Metro Downtown Manager',
-            'role': 'manager',
-            'store_id': 1,
-            'store_name': 'Metro Downtown Branch',
-            'email': 'manager1@zerowaste.com',
-          }
+          },
         ]),
         200,
         headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},

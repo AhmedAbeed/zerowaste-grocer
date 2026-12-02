@@ -1,10 +1,10 @@
 """
 app/services/messaging_service.py
-Business logic, strict RBAC/branch isolation helpers, idempotent seeders,
-and optional WebSocket ConnectionManager for ZeroWaste Grocer messaging.
+Business logic, strict multi-tier group RBAC & branch isolation, idempotent
+branch-group seeders, legacy circular migration, and WebSocket support.
 """
 from datetime import datetime, timedelta
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 from fastapi import HTTPException, WebSocket, status
 from sqlalchemy.orm import Session
 
@@ -15,13 +15,17 @@ from app.core.security import (
 )
 from app.models.models import ChatMessage, ChatParticipant, ChatThread, Store, User
 from app.schemas.api_schemas import (
-    ChatContactResponse,
     ChatMessageResponse,
     ChatParticipantSummary,
     ChatThreadResponse,
 )
 
-MANAGERS_GROUP_KEY = "managers_group"
+TIER_CLERKS = "CLERKS"
+TIER_AUDITORS = "AUDITORS"
+TIER_MASTER = "MASTER"
+GROUP_TIERS: Tuple[str, ...] = (TIER_MASTER, TIER_CLERKS, TIER_AUDITORS)
+VALID_GROUP_TIERS: Set[str] = set(GROUP_TIERS)
+LEGACY_MANAGERS_GROUP_KEY = "managers_group"
 
 
 class ThreadConnectionManager:
@@ -58,6 +62,58 @@ class ThreadConnectionManager:
 
 
 ws_connection_manager = ThreadConnectionManager()
+
+
+def branch_group_key(store_id: int, tier: str) -> str:
+    return f"branch_{store_id}_{tier.lower()}"
+
+
+def _tier_title(store_name: str, tier: str) -> str:
+    if tier == TIER_CLERKS:
+        return f"{store_name} — Clerks Group"
+    if tier == TIER_AUDITORS:
+        return f"{store_name} — Auditors Group"
+    return f"{store_name} — Master Group"
+
+
+def _tier_subtitle(store_name: Optional[str], tier: Optional[str]) -> str:
+    branch_label = store_name or "Branch"
+    if tier == TIER_CLERKS:
+        return f"{branch_label} • Store Manager & Clerks"
+    if tier == TIER_AUDITORS:
+        return f"{branch_label} • Store Manager & Auditors"
+    return f"{branch_label} • Admin, Manager, Clerks & Auditors"
+
+
+def is_user_eligible_for_thread(actor: User, thread: ChatThread) -> bool:
+    """
+    Strictly enforces multi-tier branch group visibility:
+    - CLERKS: Store Manager + Clerks of the exact branch.
+    - AUDITORS: Store Manager + Auditors of the exact branch.
+    - MASTER: Enterprise Admin + Store Manager + Clerks + Auditors of the exact branch.
+    Legacy DIRECT and managers_group threads are excluded from active access.
+    """
+    if (
+        not actor.is_active
+        or thread.thread_type != "GROUP"
+        or thread.store_id is None
+        or thread.group_tier not in VALID_GROUP_TIERS
+    ):
+        return False
+
+    role = normalize_role(actor.role)
+    if thread.group_tier == TIER_MASTER:
+        if role == "admin":
+            return True
+        return role in {"manager", "clerk", "auditor"} and actor.store_id == thread.store_id
+
+    if thread.group_tier == TIER_CLERKS:
+        return role in {"manager", "clerk"} and actor.store_id == thread.store_id
+
+    if thread.group_tier == TIER_AUDITORS:
+        return role in {"manager", "auditor"} and actor.store_id == thread.store_id
+
+    return False
 
 
 def resolve_user_from_claims(db: Session, current_user: Dict[str, Any]) -> User:
@@ -98,240 +154,281 @@ def resolve_user_from_claims(db: Session, current_user: Dict[str, Any]) -> User:
     return user
 
 
-def can_pair_chat(actor: User, target: User) -> Tuple[bool, Optional[int], str]:
-    """
-    Enforces allowed 1-to-1 communication topology:
-    - Store Manager <-> Enterprise Admin (scoped to manager's branch)
-    - Store Manager <-> Clerk / Auditor within the exact same store_id
-    """
-    if actor.id == target.id:
-        return False, None, "Cannot create a direct conversation with yourself."
-
-    actor_role = normalize_role(actor.role)
-    target_role = normalize_role(target.role)
-
-    if {actor_role, target_role} == {"admin", "manager"}:
-        manager = actor if actor_role == "manager" else target
-        if manager.store_id is None:
-            return False, None, "Manager does not have an assigned branch."
-        return True, manager.store_id, ""
-
-    if "manager" in {actor_role, target_role} and (
-        {"clerk", "auditor"} & {actor_role, target_role}
-    ):
-        if actor.store_id is None or target.store_id is None:
-            return False, None, "User has no branch assignment."
-        if actor.store_id != target.store_id:
-            return (
-                False,
-                None,
-                f"Access denied: cross-branch direct messaging between branch {actor.store_id} and branch {target.store_id} is forbidden.",
-            )
-        return True, actor.store_id, ""
-
-    return (
-        False,
-        None,
-        "Access denied: clerks and auditors may only message their branch Store Manager.",
-    )
-
-
-def _ensure_managers_group(db: Session) -> ChatThread:
-    """Ensures the shared Managers Group thread exists and includes all admins and managers."""
-    group = db.query(ChatThread).filter(ChatThread.group_key == MANAGERS_GROUP_KEY).first()
-    now = datetime.utcnow()
-    if group is None:
-        admin_user = db.query(User).filter(User.role == "admin").order_by(User.id.asc()).first()
-        group = ChatThread(
-            thread_type="GROUP",
-            group_key=MANAGERS_GROUP_KEY,
-            title="Managers Group",
-            store_id=None,
-            created_by_user_id=admin_user.id if admin_user else None,
-            created_at=now - timedelta(days=1),
-            updated_at=now,
-        )
-        db.add(group)
-        db.flush()
-
-    eligible_users = (
-        db.query(User)
-        .filter(User.is_active.is_(True), User.role.in_(["admin", "manager"]))
+def _sync_thread_participants(db: Session, thread: ChatThread, active_users: List[User]) -> None:
+    """Ensures ChatParticipant rows match eligible active users with zero duplicates."""
+    eligible_ids = {u.id for u in active_users if is_user_eligible_for_thread(u, thread)}
+    existing_parts = (
+        db.query(ChatParticipant)
+        .filter(ChatParticipant.thread_id == thread.id)
         .all()
     )
-    existing_ids = {
-        p.user_id
-        for p in db.query(ChatParticipant).filter(ChatParticipant.thread_id == group.id).all()
-    }
-    for u in eligible_users:
-        if u.id not in existing_ids:
-            db.add(ChatParticipant(thread_id=group.id, user_id=u.id, last_read_at=None))
-    db.flush()
-    return group
+    existing_by_user: Dict[int, ChatParticipant] = {}
+    for part in existing_parts:
+        if part.user_id in existing_by_user or part.user_id not in eligible_ids:
+            db.delete(part)
+        else:
+            existing_by_user[part.user_id] = part
+
+    for uid in eligible_ids:
+        if uid not in existing_by_user:
+            db.add(ChatParticipant(thread_id=thread.id, user_id=uid, last_read_at=None))
 
 
-def _get_or_create_direct_thread_internal(
+def ensure_branch_groups_for_store(
     db: Session,
-    user_a: User,
-    user_b: User,
-    store_id: Optional[int],
-) -> ChatThread:
-    a_threads = {
-        p.thread_id
-        for p in db.query(ChatParticipant).filter(ChatParticipant.user_id == user_a.id).all()
-    }
-    b_threads = {
-        p.thread_id
-        for p in db.query(ChatParticipant).filter(ChatParticipant.user_id == user_b.id).all()
-    }
-    shared_ids = a_threads & b_threads
-    if shared_ids:
-        existing = (
-            db.query(ChatThread)
-            .filter(ChatThread.id.in_(shared_ids), ChatThread.thread_type == "DIRECT")
-            .first()
-        )
-        if existing is not None:
-            return existing
+    store: Store,
+    active_users: Optional[List[User]] = None,
+) -> Dict[str, ChatThread]:
+    """
+    Idempotently creates or updates the 3 tier group threads (Master, Clerks, Auditors)
+    for [store] and syncs participant memberships.
+    """
+    if active_users is None:
+        active_users = db.query(User).filter(User.is_active.is_(True)).all()
 
+    admin_user = next(
+        (u for u in active_users if normalize_role(u.role) == "admin"),
+        None,
+    )
     now = datetime.utcnow()
-    thread = ChatThread(
-        thread_type="DIRECT",
-        group_key=None,
-        title=f"{user_a.full_name} & {user_b.full_name}",
-        store_id=store_id,
-        created_by_user_id=user_a.id,
-        created_at=now,
-        updated_at=now,
-    )
-    db.add(thread)
+    result: Dict[str, ChatThread] = {}
+
+    for tier in GROUP_TIERS:
+        key = branch_group_key(store.id, tier)
+        title = _tier_title(store.name, tier)
+        thread = db.query(ChatThread).filter(ChatThread.group_key == key).first()
+        if thread is None:
+            thread = (
+                db.query(ChatThread)
+                .filter(
+                    ChatThread.thread_type == "GROUP",
+                    ChatThread.store_id == store.id,
+                    ChatThread.group_tier == tier,
+                )
+                .first()
+            )
+
+        if thread is None:
+            thread = ChatThread(
+                thread_type="GROUP",
+                group_key=key,
+                group_tier=tier,
+                title=title,
+                store_id=store.id,
+                created_by_user_id=admin_user.id if admin_user else None,
+                created_at=now - timedelta(days=1),
+                updated_at=now,
+            )
+            db.add(thread)
+            db.flush()
+        else:
+            thread.thread_type = "GROUP"
+            thread.group_key = key
+            thread.group_tier = tier
+            thread.store_id = store.id
+            thread.title = title
+
+        _sync_thread_participants(db, thread, active_users)
+        result[tier] = thread
+
     db.flush()
-    db.add(ChatParticipant(thread_id=thread.id, user_id=user_a.id, last_read_at=None))
-    db.add(ChatParticipant(thread_id=thread.id, user_id=user_b.id, last_read_at=None))
-    db.flush()
-    return thread
+    return result
 
 
-def ensure_default_threads_and_seed(db: Session) -> ChatThread:
-    """
-    Idempotently initializes Managers Group circulars and starter 1-to-1 operational threads.
-    """
-    group = _ensure_managers_group(db)
+def sync_user_branch_group_memberships(db: Session, user: User) -> None:
+    """Updates a user's memberships across all branch group threads after role/branch edits."""
+    stores = db.query(Store).order_by(Store.id.asc()).all()
+    active_users = db.query(User).filter(User.is_active.is_(True)).all()
+    for store in stores:
+        ensure_branch_groups_for_store(db, store, active_users=active_users)
 
-    existing_group_msgs = (
-        db.query(ChatMessage).filter(ChatMessage.thread_id == group.id).count()
+    all_tier_threads = (
+        db.query(ChatThread)
+        .filter(ChatThread.thread_type == "GROUP", ChatThread.group_tier.in_(GROUP_TIERS))
+        .all()
     )
-    if existing_group_msgs == 0:
-        now = datetime.utcnow()
-        admin = (
-            db.query(User).filter(User.role == "admin").order_by(User.id.asc()).first()
-        )
-        mgr1 = (
-            db.query(User)
-            .filter(User.email == "manager1@zerowaste.com")
-            .first()
-            or db.query(User)
-            .filter(User.role == "manager", User.store_id == 1)
+    for thread in all_tier_threads:
+        existing = (
+            db.query(ChatParticipant)
+            .filter(ChatParticipant.thread_id == thread.id, ChatParticipant.user_id == user.id)
             .first()
         )
+        if is_user_eligible_for_thread(user, thread):
+            if existing is None:
+                db.add(ChatParticipant(thread_id=thread.id, user_id=user.id, last_read_at=None))
+        elif existing is not None:
+            db.delete(existing)
 
+
+def _migrate_legacy_circulars_if_needed(
+    db: Session,
+    master_thread: ChatThread,
+    legacy_circulars: List[ChatMessage],
+) -> bool:
+    """
+    Copies historical circulars from the legacy managers_group thread into an
+    empty Branch Master Group without modifying or deleting historical rows.
+    """
+    if not legacy_circulars:
+        return False
+    existing_count = (
+        db.query(ChatMessage).filter(ChatMessage.thread_id == master_thread.id).count()
+    )
+    if existing_count > 0:
+        return False
+
+    for orig in legacy_circulars:
+        db.add(
+            ChatMessage(
+                thread_id=master_thread.id,
+                sender_user_id=orig.sender_user_id,
+                body=orig.body,
+                is_circular=True,
+                created_at=orig.created_at,
+            )
+        )
+    master_thread.updated_at = max(
+        master_thread.updated_at, legacy_circulars[-1].created_at
+    )
+    return True
+
+
+def _seed_tier_starter_messages_if_empty(
+    db: Session,
+    store: Store,
+    tier_threads: Dict[str, ChatThread],
+    active_users: List[User],
+) -> None:
+    now = datetime.utcnow()
+    admin = next((u for u in active_users if normalize_role(u.role) == "admin"), None)
+    mgr = next(
+        (u for u in active_users if normalize_role(u.role) == "manager" and u.store_id == store.id),
+        None,
+    )
+    clk = next(
+        (u for u in active_users if normalize_role(u.role) == "clerk" and u.store_id == store.id),
+        None,
+    )
+    aud = next(
+        (u for u in active_users if normalize_role(u.role) == "auditor" and u.store_id == store.id),
+        None,
+    )
+
+    master = tier_threads[TIER_MASTER]
+    if db.query(ChatMessage).filter(ChatMessage.thread_id == master.id).count() == 0:
         if admin:
-            m1 = ChatMessage(
-                thread_id=group.id,
-                sender_user_id=admin.id,
-                body="Circular: Expect +20% produce & dairy traffic this weekend. Review markdown candidates twice daily.",
-                is_circular=True,
-                created_at=now - timedelta(hours=5),
+            db.add(
+                ChatMessage(
+                    thread_id=master.id,
+                    sender_user_id=admin.id,
+                    body=f"Circular: Welcome to {store.name} Master Group. Cold-chain expiry audits must be logged before 6 PM.",
+                    is_circular=True,
+                    created_at=now - timedelta(hours=2),
+                )
             )
-            m2 = ChatMessage(
-                thread_id=group.id,
-                sender_user_id=admin.id,
-                body="Circular: Cold-chain expiry audits must be logged before 6 PM across Branches #1, #2, and #3.",
-                is_circular=True,
-                created_at=now - timedelta(hours=2),
-            )
-            db.add_all([m1, m2])
-            if mgr1:
-                m3 = ChatMessage(
-                    thread_id=group.id,
-                    sender_user_id=mgr1.id,
-                    body="Metro Downtown acknowledged — our morning produce markdown batch is already live.",
+            master.updated_at = now - timedelta(hours=2)
+        if mgr:
+            db.add(
+                ChatMessage(
+                    thread_id=master.id,
+                    sender_user_id=mgr.id,
+                    body=f"{store.name} team aligned — morning markdown & dock intake checks are active.",
                     is_circular=False,
-                    created_at=now - timedelta(hours=1, minutes=30),
+                    created_at=now - timedelta(hours=1, minutes=15),
                 )
-                db.add(m3)
-            group.updated_at = now - timedelta(hours=1, minutes=30)
+            )
+            master.updated_at = now - timedelta(hours=1, minutes=15)
 
-            # Seed sample Direct threads for Branch #1..#3 so Inbox has immediate demo activity
-            if mgr1:
-                dm_admin_mgr = _get_or_create_direct_thread_internal(
-                    db, admin, mgr1, mgr1.store_id
+    clerks_grp = tier_threads[TIER_CLERKS]
+    if db.query(ChatMessage).filter(ChatMessage.thread_id == clerks_grp.id).count() == 0:
+        if mgr:
+            db.add(
+                ChatMessage(
+                    thread_id=clerks_grp.id,
+                    sender_user_id=mgr.id,
+                    body="Please verify incoming dairy & produce batch expiry dates on Dock A before shelving.",
+                    is_circular=False,
+                    created_at=now - timedelta(minutes=35),
                 )
-                db.add(
-                    ChatMessage(
-                        thread_id=dm_admin_mgr.id,
-                        sender_user_id=admin.id,
-                        body="Branch #1 check-in: how is dairy spoilage trending after yesterday's discount run?",
-                        is_circular=False,
-                        created_at=now - timedelta(minutes=45),
-                    )
+            )
+            clerks_grp.updated_at = now - timedelta(minutes=35)
+        if clk:
+            db.add(
+                ChatMessage(
+                    thread_id=clerks_grp.id,
+                    sender_user_id=clk.id,
+                    body="Copy that — Dock A incoming shipments are being scanned into Catalog now.",
+                    is_circular=False,
+                    created_at=now - timedelta(minutes=25),
                 )
-                dm_admin_mgr.updated_at = now - timedelta(minutes=45)
+            )
+            clerks_grp.updated_at = now - timedelta(minutes=25)
 
-        for store_id in (1, 2, 3):
-            mgr = (
-                db.query(User)
-                .filter(User.email == f"manager{store_id}@zerowaste.com")
-                .first()
-                or db.query(User)
-                .filter(User.role == "manager", User.store_id == store_id)
-                .first()
+    auditors_grp = tier_threads[TIER_AUDITORS]
+    if db.query(ChatMessage).filter(ChatMessage.thread_id == auditors_grp.id).count() == 0:
+        if mgr:
+            db.add(
+                ChatMessage(
+                    thread_id=auditors_grp.id,
+                    sender_user_id=mgr.id,
+                    body="Please post today's closing physical count & spoilage verification before 6 PM.",
+                    is_circular=False,
+                    created_at=now - timedelta(minutes=20),
+                )
             )
-            clk = (
-                db.query(User)
-                .filter(User.email == f"clerk{store_id}@zerowaste.com")
-                .first()
-                or db.query(User)
-                .filter(User.role == "clerk", User.store_id == store_id)
-                .first()
+            auditors_grp.updated_at = now - timedelta(minutes=20)
+        if aud:
+            db.add(
+                ChatMessage(
+                    thread_id=auditors_grp.id,
+                    sender_user_id=aud.id,
+                    body="On it — checking produce & bakery shelf remainders for today's Closing Audit.",
+                    is_circular=False,
+                    created_at=now - timedelta(minutes=10),
+                )
             )
-            aud = (
-                db.query(User)
-                .filter(User.email == f"auditor{store_id}@zerowaste.com")
-                .first()
-                or db.query(User)
-                .filter(User.role == "auditor", User.store_id == store_id)
-                .first()
+            auditors_grp.updated_at = now - timedelta(minutes=10)
+
+
+def ensure_default_threads_and_seed(db: Session) -> List[ChatThread]:
+    """
+    Idempotently initializes the 3 multi-tier branch group threads per branch
+    (Clerks Group, Auditors Group, Master Group), preserves legacy messages,
+    and seeds starter operational messages when a branch's groups are empty.
+    """
+    stores = db.query(Store).order_by(Store.id.asc()).all()
+    active_users = db.query(User).filter(User.is_active.is_(True)).all()
+
+    legacy_mgr_group = (
+        db.query(ChatThread)
+        .filter(ChatThread.group_key == LEGACY_MANAGERS_GROUP_KEY)
+        .first()
+    )
+    legacy_circulars: List[ChatMessage] = []
+    if legacy_mgr_group is not None:
+        legacy_circulars = (
+            db.query(ChatMessage)
+            .filter(
+                ChatMessage.thread_id == legacy_mgr_group.id,
+                ChatMessage.is_circular.is_(True),
             )
-            if mgr and clk:
-                dm_clk = _get_or_create_direct_thread_internal(db, mgr, clk, store_id)
-                if db.query(ChatMessage).filter(ChatMessage.thread_id == dm_clk.id).count() == 0:
-                    db.add(
-                        ChatMessage(
-                            thread_id=dm_clk.id,
-                            sender_user_id=mgr.id,
-                            body="Please verify incoming dairy batch expiry tags on Dock A and log them in Catalog.",
-                            is_circular=False,
-                            created_at=now - timedelta(minutes=30),
-                        )
-                    )
-                    dm_clk.updated_at = now - timedelta(minutes=30)
-            if mgr and aud:
-                dm_aud = _get_or_create_direct_thread_internal(db, mgr, aud, store_id)
-                if db.query(ChatMessage).filter(ChatMessage.thread_id == dm_aud.id).count() == 0:
-                    db.add(
-                        ChatMessage(
-                            thread_id=dm_aud.id,
-                            sender_user_id=mgr.id,
-                            body="Let me know once today's produce & bakery closing audit numbers are posted.",
-                            is_circular=False,
-                            created_at=now - timedelta(minutes=20),
-                        )
-                    )
-                    dm_aud.updated_at = now - timedelta(minutes=20)
+            .order_by(ChatMessage.created_at.asc(), ChatMessage.id.asc())
+            .all()
+        )
+
+    created_threads: List[ChatThread] = []
+    for store in stores:
+        tier_threads = ensure_branch_groups_for_store(
+            db, store, active_users=active_users
+        )
+        _migrate_legacy_circulars_if_needed(
+            db, tier_threads[TIER_MASTER], legacy_circulars
+        )
+        _seed_tier_starter_messages_if_empty(db, store, tier_threads, active_users)
+        created_threads.extend(tier_threads.values())
 
     db.commit()
-    return group
+    return created_threads
 
 
 def verify_thread_access(
@@ -340,7 +437,7 @@ def verify_thread_access(
     actor: User,
     thread_id: int,
 ) -> Tuple[ChatThread, ChatParticipant]:
-    """Verifies actor membership, role eligibility, and branch isolation for [thread_id]."""
+    """Verifies tier eligibility, branch isolation, and participant membership."""
     thread = db.query(ChatThread).filter(ChatThread.id == thread_id).first()
     if thread is None:
         raise HTTPException(
@@ -348,40 +445,36 @@ def verify_thread_access(
             detail=f"Thread {thread_id} not found.",
         )
 
-    actor_role = normalize_role(actor.role)
-
-    if thread.group_key == MANAGERS_GROUP_KEY or thread.thread_type == "GROUP":
-        if actor_role not in {"admin", "manager"}:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Access denied: only Store Managers and Enterprise Admin can access Managers Group.",
-            )
-        participant = (
-            db.query(ChatParticipant)
-            .filter(ChatParticipant.thread_id == thread.id, ChatParticipant.user_id == actor.id)
-            .first()
+    if thread.thread_type != "GROUP" or thread.group_tier not in VALID_GROUP_TIERS:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: direct 1-to-1 and legacy threads are disabled.",
         )
-        if participant is None:
-            participant = ChatParticipant(thread_id=thread.id, user_id=actor.id, last_read_at=None)
-            db.add(participant)
-            db.commit()
-            db.refresh(participant)
-        return thread, participant
 
-    # Direct 1-to-1 thread: must be a registered participant and respect branch isolation
+    actor_role = normalize_role(actor.role)
+    if actor_role != "admin" and thread.store_id is not None:
+        verify_branch_access(current_user, thread.store_id)
+
+    if not is_user_eligible_for_thread(actor, thread):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: your role or branch is not authorized for this group.",
+        )
+
     participant = (
         db.query(ChatParticipant)
         .filter(ChatParticipant.thread_id == thread.id, ChatParticipant.user_id == actor.id)
         .first()
     )
     if participant is None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied: you are not a participant of this conversation.",
+        participant = ChatParticipant(
+            thread_id=thread.id,
+            user_id=actor.id,
+            last_read_at=None,
         )
-
-    if actor_role != "admin" and thread.store_id is not None:
-        verify_branch_access(current_user, thread.store_id)
+        db.add(participant)
+        db.commit()
+        db.refresh(participant)
 
     return thread, participant
 
@@ -397,12 +490,15 @@ def serialize_thread(
         .filter(ChatParticipant.thread_id == thread.id)
         .all()
     )
+    seen_uids: Set[int] = set()
     participant_summaries: List[ChatParticipantSummary] = []
-    other_users: List[User] = []
     for part in participants:
-        u = db.query(User).filter(User.id == part.user_id).first()
-        if not u:
+        if part.user_id in seen_uids:
             continue
+        u = db.query(User).filter(User.id == part.user_id, User.is_active.is_(True)).first()
+        if not u or not is_user_eligible_for_thread(u, thread):
+            continue
+        seen_uids.add(u.id)
         participant_summaries.append(
             ChatParticipantSummary(
                 user_id=str(u.id),
@@ -411,8 +507,6 @@ def serialize_thread(
                 store_id=u.store_id,
             )
         )
-        if u.id != actor.id:
-            other_users.append(u)
 
     store_name: Optional[str] = None
     if thread.store_id is not None:
@@ -440,21 +534,13 @@ def serialize_thread(
         unread_query = unread_query.filter(ChatMessage.created_at > participant.last_read_at)
     unread_count = unread_query.count()
 
-    if thread.thread_type == "GROUP":
-        title = thread.title
-        subtitle = "Enterprise Admin & All Branch Managers"
-    else:
-        other = other_users[0] if other_users else actor
-        title = other.full_name
-        role_label = normalize_role(other.role).capitalize()
-        subtitle = f"{role_label} • {store_name}" if store_name else role_label
-
     return ChatThreadResponse(
         id=thread.id,
-        thread_type=thread.thread_type,
+        thread_type="GROUP",
         group_key=thread.group_key,
-        title=title,
-        subtitle=subtitle,
+        group_tier=thread.group_tier,
+        title=thread.title,
+        subtitle=_tier_subtitle(store_name, thread.group_tier),
         store_id=thread.store_id,
         store_name=store_name,
         unread_count=unread_count,
@@ -487,38 +573,53 @@ def serialize_message(db: Session, msg: ChatMessage, actor: User) -> ChatMessage
     )
 
 
-def list_allowed_contacts(
+def post_clerk_markdown_task(
     db: Session,
-    current_user: Dict[str, Any],
-    actor: User,
-    store_id: Optional[int] = None,
-) -> List[ChatContactResponse]:
-    actor_role = normalize_role(actor.role)
-    if actor_role != "admin":
-        verify_branch_access(current_user, store_id)
+    store_id: int,
+    product_name: str,
+    batch_id: str,
+    discount_pct: float,
+) -> Optional[Dict[str, Any]]:
+    """
+    Posts an automated operational task message into the branch's Clerks Group
+    when a Store Manager accepts a spoilage markdown alert.
+    Returns broadcast metadata (thread_id, payload) or None if store not found.
+    """
+    store = db.query(Store).filter(Store.id == store_id).first()
+    if store is None:
+        return None
 
-    stores_by_id = {s.id: s.name for s in db.query(Store).all()}
-    candidates = (
-        db.query(User)
-        .filter(User.is_active.is_(True), User.id != actor.id)
-        .order_by(User.store_id.asc(), User.role.asc(), User.id.asc())
-        .all()
+    tier_threads = ensure_branch_groups_for_store(db, store)
+    clerks_thread = tier_threads.get(TIER_CLERKS)
+    if clerks_thread is None:
+        return None
+
+    pct_int = int(round(discount_pct * 100))
+    now = datetime.utcnow()
+    task_body = (
+        f"🚨 Task: Re-price {product_name} (Batch {batch_id}) with a "
+        f"{pct_int}% markdown. Move to front shelves."
     )
-    contacts: List[ChatContactResponse] = []
-    for candidate in candidates:
-        allowed, thread_store_id, _ = can_pair_chat(actor, candidate)
-        if not allowed:
-            continue
-        if store_id is not None and thread_store_id != store_id:
-            continue
-        contacts.append(
-            ChatContactResponse(
-                user_id=str(candidate.id),
-                name=candidate.full_name,
-                role=normalize_role(candidate.role),
-                store_id=candidate.store_id,
-                store_name=stores_by_id.get(candidate.store_id) if candidate.store_id else "Enterprise HQ",
-                email=candidate.email,
-            )
-        )
-    return contacts
+    msg = ChatMessage(
+        thread_id=clerks_thread.id,
+        sender_user_id=None,
+        body=task_body,
+        is_circular=False,
+        created_at=now,
+    )
+    db.add(msg)
+    clerks_thread.updated_at = now
+    db.flush()
+
+    payload = {
+        "id": msg.id,
+        "thread_id": clerks_thread.id,
+        "sender_id": "",
+        "sender_name": "System",
+        "sender_role": "admin",
+        "body": msg.body,
+        "is_circular": False,
+        "created_at": msg.created_at.isoformat(),
+        "is_mine": False,
+    }
+    return {"thread_id": clerks_thread.id, "payload": payload}

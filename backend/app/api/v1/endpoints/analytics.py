@@ -54,13 +54,21 @@ def get_waste_metrics(
         if not b_id:
             parts = a["id"].split("-")
             b_id = "-".join(parts[2:]) if len(parts) >= 3 else a["id"]
-        if not is_batch_dismissed(db, b_id, now) and a.get("status") == "open":
+        if not is_batch_dismissed(db, b_id, now, store_id=target_store_id) and a.get("status") == "open":
             open_alerts.append(a)
 
     units_at_risk = sum(a["remaining_qty"] for a in open_alerts)
     projected_exposure = 0.0
     for a in open_alerts:
-        prod = db.query(Product).filter(Product.id == a["product_id"]).first()
+        prod = (
+            db.query(Product)
+            .filter(
+                Product.id == a["product_id"],
+                Product.store_id == target_store_id,
+                Product.is_active.is_(True),
+            )
+            .first()
+        )
         if prod:
             projected_exposure += a["remaining_qty"] * (prod.unit_price or 0.0)
     projected_exposure = round(projected_exposure, 2)
@@ -91,7 +99,9 @@ def get_waste_metrics(
     recs = generate_store_recommendations(db, store_id=target_store_id, target_date=effective_today)
     pending_orders = sum(
         1 for r in recs
-        if r["product_id"] not in approved_product_ids and r["product_id"] not in dismissed_product_ids
+        if r["recommended_qty"] > 0
+        and r["product_id"] not in approved_product_ids
+        and r["product_id"] not in dismissed_product_ids
     )
 
     KG_PER_UNIT_ASSUMPTION = 0.35  # assumption, not measured
@@ -99,7 +109,12 @@ def get_waste_metrics(
     accepted_batches_qty = (
         db.query(ProductBatch.remaining_quantity)
         .join(Product, ProductBatch.product_id == Product.id)
-        .filter(Product.store_id == target_store_id, ProductBatch.current_discount_pct > 0.0)
+        .filter(
+            Product.store_id == target_store_id,
+            Product.is_active.is_(True),
+            ProductBatch.remaining_quantity > 0,
+            ProductBatch.current_discount_pct > 0.0,
+        )
         .all()
     )
     kg_saved = round(sum(b[0] for b in accepted_batches_qty) * KG_PER_UNIT_ASSUMPTION, 1)

@@ -42,6 +42,153 @@ class _CustomOrderDialogState extends ConsumerState<CustomOrderDialog> {
     });
   }
 
+  Widget _buildAiGuidanceSection(
+    Product selected,
+    AsyncValue<List<Recommendation>> forecastsAsync,
+  ) {
+    final matchingRec = forecastsAsync.valueOrNull
+        ?.where((r) => r.productId == selected.id)
+        .firstOrNull;
+    final aiAccent = context.isDarkMode
+        ? const Color(0xFFCE93D8)
+        : const Color(0xFF6A1B9A);
+
+    final int predictedDemand = matchingRec?.predictedDemand ??
+        (selected.safetyStock + (selected.safetyStock * 0.5).round());
+    final int aiSuggestedQty = matchingRec?.recommendedQty ??
+        ((predictedDemand + selected.safetyStock) - selected.currentStock)
+            .clamp(0, 9999);
+    final String guidanceReason = matchingRec?.xaiReason ??
+        'Baseline AI target covers predicted demand plus safety buffer.';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: aiAccent.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: aiAccent.withValues(alpha: 0.30)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.auto_awesome_rounded,
+                    size: 16,
+                    color: aiAccent,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'AI Demand Guidance',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: aiAccent,
+                      ),
+                    ),
+                  ),
+                  if (aiSuggestedQty > 0)
+                    TextButton(
+                      onPressed: _isSubmitting
+                          ? null
+                          : () {
+                              setState(() {
+                                _qtyController.text = aiSuggestedQty.toString();
+                              });
+                            },
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: const Text(
+                        'Use AI Qty',
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 12,
+                runSpacing: 4,
+                children: [
+                  Text(
+                    'Predicted Demand: $predictedDemand units',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                  Text(
+                    'AI Recommended: $aiSuggestedQty units',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: context.primaryBrand,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                guidanceReason,
+                style: TextStyle(fontSize: 11, color: context.textSecondaryColor),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
+        ValueListenableBuilder<TextEditingValue>(
+          valueListenable: _qtyController,
+          builder: (context, value, _) {
+            final entered = int.tryParse(value.text.trim()) ?? 0;
+            final projectedTotal = selected.currentStock + entered;
+            final ceiling = predictedDemand + selected.safetyStock;
+            if (entered <= 0 || projectedTotal <= ceiling) {
+              return const SizedBox.shrink();
+            }
+            final excess = projectedTotal - ceiling;
+            return Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: AppColors.warning.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: AppColors.warning.withValues(alpha: 0.45)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.warning_amber_rounded,
+                      size: 16,
+                      color: AppColors.warning,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Overstock warning: +$excess units above AI demand + safety target ($ceiling).',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: context.warningColor,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
   Color _stockColor(Product p, BuildContext context) {
     if (p.currentStock <= (p.safetyStock * 0.5)) return context.criticalColor;
     if (p.currentStock <= p.safetyStock) return context.warningColor;
@@ -97,6 +244,7 @@ class _CustomOrderDialogState extends ConsumerState<CustomOrderDialog> {
   @override
   Widget build(BuildContext context) {
     final productsAsync = ref.watch(productsProvider);
+    final forecastsAsync = ref.watch(storeRecommendationsLookupProvider);
 
     return AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -215,7 +363,11 @@ class _CustomOrderDialogState extends ConsumerState<CustomOrderDialog> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 10),
+
+                    // Phase 3.1: AI Demand Guidance & Overstock Guard
+                    _buildAiGuidanceSection(selected, forecastsAsync),
+                    const SizedBox(height: 14),
 
                     Text(
                       'Order Quantity',

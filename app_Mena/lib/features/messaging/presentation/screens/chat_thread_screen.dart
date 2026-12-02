@@ -11,7 +11,7 @@ import '../../domain/models/chat_models.dart';
 import '../messaging_providers.dart';
 import '../widgets/message_bubble.dart';
 
-/// Two-way conversation screen supporting both 1-to-1 DMs and Managers Group circulars.
+/// Multi-tier branch group conversation screen.
 class ChatThreadScreen extends ConsumerStatefulWidget {
   const ChatThreadScreen({
     super.key,
@@ -95,6 +95,17 @@ class _ChatThreadScreenState extends ConsumerState<ChatThreadScreen> {
     }
   }
 
+  String _channelBannerText(ChatThread thread) {
+    switch (thread.resolvedTier) {
+      case ChatGroupTier.master:
+        return 'Master Group • Enterprise Admin, Store Manager, Clerks & Auditors';
+      case ChatGroupTier.clerks:
+        return 'Clerks Group • Store Manager & Branch Inventory Clerks';
+      case ChatGroupTier.auditors:
+        return 'Auditors Group • Store Manager & Branch Inventory Auditors';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
@@ -106,9 +117,8 @@ class _ChatThreadScreenState extends ConsumerState<ChatThreadScreen> {
     final ChatThread? thread = threadsAsync.valueOrNull
         ?.where((t) => t.id == widget.threadId)
         .firstOrNull;
-    final isGroup = thread?.isManagersGroup ?? false;
     final allowCircularToggle =
-        user?.role == UserRole.systemAdmin && isGroup;
+        user?.role == UserRole.systemAdmin && (thread?.isMasterGroup ?? false);
 
     ref.listen<AsyncValue<List<ChatMessage>>>(
       chatMessagesProvider(widget.threadId),
@@ -127,7 +137,7 @@ class _ChatThreadScreenState extends ConsumerState<ChatThreadScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              thread?.title ?? 'Conversation',
+              thread?.title ?? 'Branch Channel',
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
             ),
             if (thread != null && thread.subtitle.isNotEmpty)
@@ -152,7 +162,7 @@ class _ChatThreadScreenState extends ConsumerState<ChatThreadScreen> {
       ),
       body: Column(
         children: [
-          if (isGroup)
+          if (thread != null)
             Container(
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -168,7 +178,7 @@ class _ChatThreadScreenState extends ConsumerState<ChatThreadScreen> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Leadership Channel • Enterprise circulars & cross-branch replies',
+                      _channelBannerText(thread),
                       style: TextStyle(
                         fontSize: 12,
                         color: context.textSecondaryColor,
@@ -186,7 +196,7 @@ class _ChatThreadScreenState extends ConsumerState<ChatThreadScreen> {
                     child: Padding(
                       padding: const EdgeInsets.all(24),
                       child: Text(
-                        'No messages in this thread yet. Say hello below!',
+                        'No messages in this channel yet. Start the branch update below!',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: context.textSecondaryColor),
                       ),
@@ -199,7 +209,7 @@ class _ChatThreadScreenState extends ConsumerState<ChatThreadScreen> {
                   itemCount: messages.length,
                   itemBuilder: (context, index) => MessageBubble(
                     message: messages[index],
-                    showSenderName: isGroup || !messages[index].isMine,
+                    showSenderName: true,
                   ),
                 );
               },
@@ -263,7 +273,7 @@ class _ChatThreadScreenState extends ConsumerState<ChatThreadScreen> {
                               ? Colors.white
                               : context.warningColor,
                         ),
-                        label: const Text('Post as Company Circular'),
+                        label: const Text('Post as Branch Circular'),
                         selectedColor: AppColors.warning,
                         labelStyle: TextStyle(
                           fontSize: 12,
@@ -290,8 +300,8 @@ class _ChatThreadScreenState extends ConsumerState<ChatThreadScreen> {
                           onSubmitted: (_) => _handleSend(allowCircularToggle),
                           decoration: InputDecoration(
                             hintText: _sendAsCircular
-                                ? 'Write a company-wide circular for all Managers...'
-                                : 'Type a message...',
+                                ? 'Write a circular for this Branch Master Group...'
+                                : 'Type a group message...',
                             isDense: true,
                             contentPadding: const EdgeInsets.symmetric(
                               horizontal: 14,

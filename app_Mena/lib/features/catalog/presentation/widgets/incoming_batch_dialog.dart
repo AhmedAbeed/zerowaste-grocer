@@ -112,6 +112,7 @@ class _IncomingBatchDialogState extends ConsumerState<IncomingBatchDialog> {
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         ref.invalidate(productsProvider);
+        ref.invalidate(productBatchesProvider(_selectedProduct!.id));
         Navigator.of(context).pop();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(

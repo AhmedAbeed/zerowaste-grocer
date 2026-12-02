@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../catalog/domain/models/product.dart';
+import '../../domain/models/admin_models.dart';
 import '../admin_providers.dart';
 import 'add_master_product_dialog.dart';
 
@@ -27,6 +28,58 @@ class _MasterCatalogTabState extends ConsumerState<MasterCatalogTab> {
         return AppColors.catBakery;
       case ProductCategory.butchery:
         return AppColors.catMeat;
+    }
+  }
+
+  Future<void> _confirmDeleteMasterSku(
+    BuildContext context,
+    MasterProductItem item,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Master SKU?'),
+        content: Text(
+          'Remove "${item.name}" (${item.sku}) from the Global Master Catalog? Existing branch stock records will remain intact.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.critical,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(this.context);
+    try {
+      await ref.read(adminRepositoryProvider).deleteMasterProduct(item.id);
+      ref.invalidate(masterCatalogProvider);
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Removed "${item.name}" (${item.sku}) from Master Catalog'),
+          backgroundColor: AppColors.safe,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Failed to delete SKU: $e'),
+          backgroundColor: AppColors.critical,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     }
   }
 
@@ -184,6 +237,26 @@ class _MasterCatalogTabState extends ConsumerState<MasterCatalogTab> {
                                 ),
                               ],
                             ),
+                          ),
+                          const SizedBox(width: 6),
+                          IconButton(
+                            tooltip: 'Edit Master SKU',
+                            icon: const Icon(Icons.edit_outlined, size: 20),
+                            color: context.primaryBrand,
+                            onPressed: () {
+                              showDialog<void>(
+                                context: context,
+                                builder: (_) => AddMasterProductDialog(
+                                  existingItem: item,
+                                ),
+                              );
+                            },
+                          ),
+                          IconButton(
+                            tooltip: 'Delete Master SKU',
+                            icon: const Icon(Icons.delete_outline_rounded, size: 20),
+                            color: context.criticalColor,
+                            onPressed: () => _confirmDeleteMasterSku(context, item),
                           ),
                         ],
                       ),

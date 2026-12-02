@@ -13,6 +13,7 @@ from app.db.schema_migrations import ensure_group4_schema
 from app.db.session import SessionLocal, engine
 import app.models  # Ensure all models are registered on Base
 from app.services.admin_service import ensure_master_catalog_seeded
+from app.services.messaging_service import ensure_default_threads_and_seed
 from app.services.reorder_service import warm_sigma_cache
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -55,6 +56,7 @@ async def lifespan(app: FastAPI):
     db = SessionLocal()
     try:
         ensure_master_catalog_seeded(db)
+        ensure_default_threads_and_seed(db)
         from datetime import date, timedelta
         today = date.today()
         w1 = warm_sigma_cache(db, today)

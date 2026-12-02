@@ -2,7 +2,8 @@
 app/api/v1/endpoints/inventory.py
 Inventory catalog lookup, batch tracking, and physical audit submission endpoints.
 """
-from datetime import date
+from datetime import date, timedelta
+import uuid
 from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
@@ -50,9 +51,9 @@ def get_store_inventory(
 
     items = []
     for p in products:
-        # Sum active batch quantities
+        # Sum active batch quantities (fall back to snapshot/safety only if product has no batch records)
         stock = sum(b.remaining_quantity for b in p.batches if b.remaining_quantity > 0)
-        if stock == 0:
+        if stock == 0 and not p.batches:
             latest_snap = (
                 db.query(InventorySnapshot)
                 .filter(InventorySnapshot.product_id == p.id)
@@ -141,6 +142,24 @@ def submit_inventory_audit(
         if not prod:
             continue
 
+        # Active batches ordered strictly by FEFO (earliest expiration, then earliest received, then id)
+        active_batches = (
+            db.query(ProductBatch)
+            .filter(ProductBatch.product_id == prod.id, ProductBatch.remaining_quantity > 0)
+            .order_by(
+                ProductBatch.expiration_date.asc(),
+                ProductBatch.received_date.asc(),
+                ProductBatch.id.asc(),
+            )
+            .all()
+        )
+        total_before = sum(b.remaining_quantity for b in active_batches)
+
+        # Auto-deduct spoiled_qty if auditor submitted spoilage without decrementing on_hand_qty
+        effective_on_hand = entry.on_hand_qty
+        if entry.on_hand_qty == total_before and entry.spoiled_qty > 0:
+            effective_on_hand = max(0, total_before - entry.spoiled_qty)
+
         # Record waste if spoiled units reported
         if entry.spoiled_qty > 0:
             loss = round(entry.spoiled_qty * prod.unit_cost, 2)
@@ -154,39 +173,8 @@ def submit_inventory_audit(
             )
             db.add(waste)
 
-        # Update or create InventorySnapshot for today
-        snap = (
-            db.query(InventorySnapshot)
-            .filter(
-                InventorySnapshot.product_id == prod.id,
-                InventorySnapshot.snapshot_date == today
-            )
-            .first()
-        )
-        if snap:
-            snap.closing_stock = entry.on_hand_qty
-            snap.units_spoiled += entry.spoiled_qty
-        else:
-            snap = InventorySnapshot(
-                product_id=prod.id,
-                snapshot_date=today,
-                opening_stock=entry.on_hand_qty + entry.spoiled_qty,
-                units_sold=0,
-                units_spoiled=entry.spoiled_qty,
-                closing_stock=entry.on_hand_qty
-            )
-            db.add(snap)
-
-        # Reconcile product batches with audit on-hand count across all batches
-        active_batches = (
-            db.query(ProductBatch)
-            .filter(ProductBatch.product_id == prod.id, ProductBatch.remaining_quantity > 0)
-            .order_by(ProductBatch.expiration_date.asc())
-            .all()
-        )
-        total_before = sum(b.remaining_quantity for b in active_batches)
-        delta = entry.on_hand_qty - total_before
-
+        # Reconcile product batches so sum(remaining_quantity) == effective_on_hand
+        delta = effective_on_hand - total_before
         if delta < 0:
             units_to_remove = -delta
             for b in active_batches:
@@ -197,17 +185,59 @@ def submit_inventory_audit(
                 units_to_remove -= deduct
         elif delta > 0:
             if active_batches:
-                latest_batch = max(active_batches, key=lambda b: b.expiration_date)
+                latest_batch = max(
+                    active_batches,
+                    key=lambda b: (b.expiration_date, b.received_date, b.id),
+                )
                 latest_batch.remaining_quantity += delta
             else:
                 any_batch = (
                     db.query(ProductBatch)
                     .filter(ProductBatch.product_id == prod.id)
-                    .order_by(ProductBatch.expiration_date.desc())
+                    .order_by(
+                        ProductBatch.expiration_date.desc(),
+                        ProductBatch.received_date.desc(),
+                        ProductBatch.id.desc(),
+                    )
                     .first()
                 )
                 if any_batch:
                     any_batch.remaining_quantity += delta
+                else:
+                    db.add(
+                        ProductBatch(
+                            id=f"AUDIT-ADJ-{prod.id}-{uuid.uuid4().hex[:6].upper()}",
+                            product_id=prod.id,
+                            received_date=today,
+                            expiration_date=today + timedelta(days=max(1, prod.shelf_life_days)),
+                            initial_quantity=delta,
+                            remaining_quantity=delta,
+                            current_discount_pct=0.0,
+                        )
+                    )
+
+        # Update or create InventorySnapshot for today using effective_on_hand
+        snap = (
+            db.query(InventorySnapshot)
+            .filter(
+                InventorySnapshot.product_id == prod.id,
+                InventorySnapshot.snapshot_date == today
+            )
+            .first()
+        )
+        if snap:
+            snap.closing_stock = effective_on_hand
+            snap.units_spoiled += entry.spoiled_qty
+        else:
+            snap = InventorySnapshot(
+                product_id=prod.id,
+                snapshot_date=today,
+                opening_stock=effective_on_hand + entry.spoiled_qty,
+                units_sold=0,
+                units_spoiled=entry.spoiled_qty,
+                closing_stock=effective_on_hand
+            )
+            db.add(snap)
 
         updated += 1
 

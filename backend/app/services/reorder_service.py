@@ -426,7 +426,7 @@ def generate_store_recommendations(
         optimal_buffer = max(product.safety_stock, int(round(k * sigma_e)))
 
         current_stock = sum(b.remaining_quantity for b in product.batches if b.remaining_quantity > 0)
-        if current_stock == 0:
+        if current_stock == 0 and not product.batches:
             current_stock = product.safety_stock
 
         recommended_qty = max(0, predicted_units + optimal_buffer - current_stock)
